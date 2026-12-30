@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Covers <app files>/docstudio/** : exports/, staging/ camera captures and project assets. -->
+    <files-path
+        name="docstudio"
+        path="docstudio/" />
+</paths>

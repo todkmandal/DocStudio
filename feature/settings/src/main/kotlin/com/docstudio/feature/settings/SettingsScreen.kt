@@ -1,0 +1,573 @@
+package com.docstudio.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.docstudio.core.datastore.ConnectionMode
+import com.docstudio.core.datastore.PrintDefaults
+import com.docstudio.core.datastore.ThemeMode
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    modifier: Modifier = Modifier,
+    onOpenSetup: () -> Unit = {},
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var lastDialogVersion by remember { mutableStateOf<String?>(null) }
+
+    // Automatically notify once when a newer version is found.
+    LaunchedEffect(updateState) {
+        val state = updateState
+        if (state is UpdateCheckState.Available && lastDialogVersion != state.update.versionName) {
+            lastDialogVersion = state.update.versionName
+            showUpdateDialog = true
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = { TopAppBar(title = { Text("Settings") }) },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            (updateState as? UpdateCheckState.Available)?.let { state ->
+                UpdateAvailableBanner(
+                    update = state.update,
+                    onDownload = { openDownload(uriHandler, state.update.downloadUrl) },
+                )
+            }
+
+            SettingsSection(title = "Shop setup") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = if (uiState.setupCompleted) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (uiState.setupCompleted) "One-time setup complete" else "One-time setup pending",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Text(
+                        text = if (uiState.setupCompleted) {
+                            "Shop profile, connection mode, PC agent and print defaults are saved. Re-open the wizard anytime to change them."
+                        } else {
+                            "Set up your shop profile, offline/online mode, shop PC agent, default printer and print defaults in one guided flow."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val status = buildList {
+                        add(modeShortLabel(uiState.connectionMode))
+                        add(if (uiState.agentPaired) "PC agent paired" else "PC agent not paired")
+                        add(
+                            when {
+                                !uiState.relayPaired -> "relay not paired"
+                                uiState.relayShopName.isNotBlank() -> "relay: ${uiState.relayShopName}"
+                                else -> "relay paired"
+                            },
+                        )
+                    }.joinToString(" · ")
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Button(
+                        onClick = onOpenSetup,
+                        enabled = !uiState.isLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (uiState.setupCompleted) "Open shop setup again" else "Continue shop setup")
+                    }
+                }
+            }
+
+            SettingsSection(title = "Connection mode") {
+                Column(modifier = Modifier.selectableGroup()) {
+                    ConnectionMode.entries.forEach { mode ->
+                        ModeOptionRow(
+                            mode = mode,
+                            selected = uiState.connectionMode == mode,
+                            enabled = !uiState.isLoading,
+                            onSelect = { viewModel.setConnectionMode(mode) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Offline uses only the shop Wi-Fi / PC agent and Android print. Online adds the Cloudflare relay, QR intake and Received files. Both transports stay available in Print preview.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsSection(title = "Print defaults") {
+                PrintDefaultsEditor(
+                    defaults = uiState.printDefaults,
+                    enabled = !uiState.isLoading,
+                    onChange = viewModel::updatePrintDefaults,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Applied to new PC agent, cloud relay and direct IPP print jobs. You can still change copies, colour or duplex for a single job in Print preview.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsSection(title = "Appearance") {
+                Column(modifier = Modifier.selectableGroup()) {
+                    ThemeMode.entries.forEach { mode ->
+                        ThemeOptionRow(
+                            mode = mode,
+                            selected = uiState.themeMode == mode,
+                            enabled = !uiState.isLoading,
+                            onSelect = { viewModel.setThemeMode(mode) },
+                        )
+                    }
+                }
+            }
+
+            SettingsSection(title = "Updates") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Installed version: ${viewModel.currentVersionName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    when (val state = updateState) {
+                        UpdateCheckState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Checking for a newer version…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        UpdateCheckState.NoSource -> Text(
+                            text = "Automatic check is ready. Pair a cloud relay shop or build with an update manifest URL to receive new-version alerts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        is UpdateCheckState.UpToDate -> Text(
+                            text = "You're on the latest version (${state.latestVersionName}). Checked automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        is UpdateCheckState.Available -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "New version ${state.update.versionName} is available (installed ${viewModel.currentVersionName}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (state.update.notes.isNotBlank()) {
+                                Text(
+                                    text = state.update.notes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = { openDownload(uriHandler, state.update.downloadUrl) },
+                                enabled = state.update.downloadUrl.isNotBlank(),
+                            ) {
+                                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Download update")
+                            }
+                        }
+                        is UpdateCheckState.Failed -> Text(
+                            text = "${state.message} You can keep using the app offline.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::checkForUpdates,
+                        enabled = updateState != UpdateCheckState.Checking,
+                    ) {
+                        Text("Check again")
+                    }
+                }
+            }
+
+            SettingsSection(title = "Data & privacy") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Projects, imported files and exports are deleted automatically after 24 hours.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Your files stay on this device unless you choose to share or print them. No account is required.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            SettingsSection(title = "About") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "DocStudio",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Photo & document editing with accurate printing for print shops and cyber cafés.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Version ${viewModel.currentVersionName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showUpdateDialog) {
+        val state = updateState as? UpdateCheckState.Available
+        if (state != null) {
+            AlertDialog(
+                onDismissRequest = { showUpdateDialog = false },
+                icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
+                title = { Text("Update available") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "DocStudio ${state.update.versionName} is newer than your installed version " +
+                                "${viewModel.currentVersionName}.",
+                        )
+                        if (state.update.notes.isNotBlank()) Text(state.update.notes)
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showUpdateDialog = false
+                            openDownload(uriHandler, state.update.downloadUrl)
+                        },
+                        enabled = state.update.downloadUrl.isNotBlank(),
+                    ) {
+                        Text("Download update")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showUpdateDialog = false }) {
+                        Text("Later")
+                    }
+                },
+            )
+        } else {
+            showUpdateDialog = false
+        }
+    }
+}
+
+private fun openDownload(uriHandler: androidx.compose.ui.platform.UriHandler, url: String) {
+    if (url.isNotBlank()) runCatching { uriHandler.openUri(url) }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    update: AppUpdateManifest,
+    onDownload: () -> Unit,
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Update available",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "DocStudio ${update.versionName} is ready to install",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (update.notes.isNotBlank()) {
+                Text(text = update.notes, style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = onDownload,
+                enabled = update.downloadUrl.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Download update")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOptionRow(
+    mode: ThemeMode,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onSelect,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                text = themeLabel(mode),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = themeDescription(mode),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun themeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "System default"
+    ThemeMode.LIGHT -> "Light"
+    ThemeMode.DARK -> "Dark"
+}
+
+private fun themeDescription(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "Follow your device's appearance"
+    ThemeMode.LIGHT -> "Always use the light theme"
+    ThemeMode.DARK -> "Always use the dark theme"
+}
+
+@Composable
+private fun ModeOptionRow(
+    mode: ConnectionMode,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onSelect,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Icon(
+            imageVector = if (mode == ConnectionMode.OFFLINE) Icons.Rounded.Wifi else Icons.Rounded.Cloud,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                text = if (mode == ConnectionMode.OFFLINE) "Offline (LAN only)" else "Online (Cloud relay + LAN)",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = if (mode == ConnectionMode.OFFLINE) {
+                    "PC agent and system print without internet"
+                } else {
+                    "Adds QR intake, Received files and remote printing"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrintDefaultsEditor(
+    defaults: PrintDefaults,
+    enabled: Boolean,
+    onChange: ((PrintDefaults) -> PrintDefaults) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Copies",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = { onChange { it.copy(copies = it.copies - 1) } },
+                enabled = enabled && defaults.copies > 1,
+            ) { Text("-") }
+            Text(
+                text = defaults.copies.toString(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
+            OutlinedButton(
+                onClick = { onChange { it.copy(copies = it.copies + 1) } },
+                enabled = enabled && defaults.copies < PrintDefaults.MAX_COPIES,
+            ) { Text("+") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = defaults.color,
+                onClick = { onChange { it.copy(color = true) } },
+                enabled = enabled,
+                label = { Text("Colour") },
+            )
+            FilterChip(
+                selected = !defaults.color,
+                onClick = { onChange { it.copy(color = false) } },
+                enabled = enabled,
+                label = { Text("B&W") },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !defaults.duplex,
+                onClick = { onChange { it.copy(duplex = false) } },
+                enabled = enabled,
+                label = { Text("Single-sided") },
+            )
+            FilterChip(
+                selected = defaults.duplex,
+                onClick = { onChange { it.copy(duplex = true) } },
+                enabled = enabled,
+                label = { Text("Duplex") },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "DPI",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            PrintDefaults.DPI_OPTIONS.forEach { dpi ->
+                FilterChip(
+                    selected = defaults.dpi == dpi,
+                    onClick = { onChange { it.copy(dpi = dpi) } },
+                    enabled = enabled,
+                    label = { Text(dpi.toString()) },
+                )
+            }
+        }
+    }
+}
+
+private fun modeShortLabel(mode: ConnectionMode): String = when (mode) {
+    ConnectionMode.OFFLINE -> "Offline (LAN)"
+    ConnectionMode.ONLINE -> "Online (relay + LAN)"
+}

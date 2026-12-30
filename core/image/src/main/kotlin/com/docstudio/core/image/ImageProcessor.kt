@@ -1,0 +1,293 @@
+package com.docstudio.core.image
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.Matrix
+import android.graphics.Paint
+import com.docstudio.core.model.ImageAdjustments
+import com.docstudio.core.model.ImageLayer
+import com.docstudio.core.model.PerspectiveQuad
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Non-destructive pixel pipeline for [ImageLayer]s. The original asset is never
+ * modified; every render derives a processed bitmap at the resolution needed
+ * for the current preview or export DPI.
+ */
+object ImageProcessor {
+
+    /** Upper bound for decoded source images (keeps peak memory around 50 MB). */
+    const val MAX_DECODE_DIM = 3600
+
+    /** Upper bound for the background-removal working copy. */
+    private const val BACKGROUND_WORK_DIM = 2048
+
+    /** Maximum RGB Euclidean distance for two colours to count as identical. */
+    private const val MAX_RGB_DISTANCE = 441.673f
+
+    /**
+     * Decodes and processes [layer]'s asset so the result fits [targetWidthPx] x
+     * [targetHeightPx]. The caller owns the returned bitmap.
+     */
+    fun process(layer: ImageLayer, file: File, targetWidthPx: Int, targetHeightPx: Int): Bitmap {
+        require(targetWidthPx > 0 && targetHeightPx > 0)
+        val crop = layer.crop
+        val needed = maxOf(
+            targetWidthPx / crop.width,
+            targetHeightPx / crop.height,
+            256f,
+        ).roundToInt().coerceAtMost(MAX_DECODE_DIM)
+
+        var bitmap = ImageLoader.decode(file, needed)
+        bitmap = replace(bitmap, rotate(bitmap, layer.sourceRotationDeg))
+        layer.perspective?.takeUnless { it.isIdentity }?.let { quad ->
+            bitmap = replace(bitmap, warpPerspective(bitmap, quad))
+        }
+        if (layer.removeBackground) {
+            bitmap = replace(bitmap, removeBackground(bitmap, layer.backgroundColorArgb, layer.backgroundTolerance))
+        }
+        if (!crop.isFull) {
+            bitmap = replace(bitmap, crop(bitmap, crop.left, crop.top, crop.right, crop.bottom))
+        }
+        bitmap = replace(bitmap, scaleTo(bitmap, targetWidthPx, targetHeightPx))
+        return bitmap
+    }
+
+    private fun replace(old: Bitmap, new: Bitmap): Bitmap {
+        if (new !== old) old.recycle()
+        return new
+    }
+
+    /** Rotates clockwise by [degrees] (any angle, normally multiples of 90). */
+    fun rotate(source: Bitmap, degrees: Int): Bitmap {
+        val normalised = ((degrees % 360) + 360) % 360
+        if (normalised == 0) return source
+        val matrix = Matrix().apply { postRotate(normalised.toFloat()) }
+        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+
+    /**
+     * Crops with normalised coordinates relative to [source]. Values are clamped
+     * so the crop is always at least one pixel wide/high.
+     */
+    fun crop(source: Bitmap, left: Float, top: Float, right: Float, bottom: Float): Bitmap {
+        val width = source.width
+        val height = source.height
+        val l = (left * width).roundToInt().coerceIn(0, width - 1)
+        val t = (top * height).roundToInt().coerceIn(0, height - 1)
+        val r = (right * width).roundToInt().coerceIn(l + 1, width)
+        val b = (bottom * height).roundToInt().coerceIn(t + 1, height)
+        if (l == 0 && t == 0 && r == width && b == height) return source
+        return Bitmap.createBitmap(source, l, t, r - l, b - t)
+    }
+
+    /**
+     * Perspective-corrects [source] by mapping the quadrilateral [quad] (in
+     * normalised source coordinates) onto a full rectangle. The output size is
+     * derived from the quad's edge lengths so no resolution is wasted.
+     */
+    fun warpPerspective(source: Bitmap, quad: PerspectiveQuad): Bitmap {
+        val width = source.width.toFloat()
+        val height = source.height.toFloat()
+        val tl = quad.topLeft
+        val tr = quad.topRight
+        val br = quad.bottomRight
+        val bl = quad.bottomLeft
+
+        val src = floatArrayOf(
+            tl.x * width, tl.y * height,
+            tr.x * width, tr.y * height,
+            br.x * width, br.y * height,
+            bl.x * width, bl.y * height,
+        )
+        val topWidth = distance(tl.x * width, tl.y * height, tr.x * width, tr.y * height)
+        val bottomWidth = distance(bl.x * width, bl.y * height, br.x * width, br.y * height)
+        val leftHeight = distance(tl.x * width, tl.y * height, bl.x * width, bl.y * height)
+        val rightHeight = distance(tr.x * width, tr.y * height, br.x * width, br.y * height)
+        val outWidth = max(topWidth, bottomWidth).roundToInt().coerceIn(1, 4096)
+        val outHeight = max(leftHeight, rightHeight).roundToInt().coerceIn(1, 4096)
+        val dst = floatArrayOf(0f, 0f, outWidth.toFloat(), 0f, outWidth.toFloat(), outHeight.toFloat(), 0f, outHeight.toFloat())
+
+        val matrix = Matrix()
+        if (!matrix.setPolyToPoly(src, 0, dst, 0, 4)) return source
+
+        val output = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, matrix, paint)
+        return output
+    }
+
+    /** Scales [source] to exactly [width] x [height]. */
+    fun scaleTo(source: Bitmap, width: Int, height: Int): Bitmap {
+        if (source.width == width && source.height == height) return source
+        return Bitmap.createScaledBitmap(source, width, height, true)
+    }
+
+    /**
+     * Heuristic plain-background removal: floods inwards from the image border
+     * and replaces pixels close to the average border colour with [colorArgb].
+     * Ideal for documents and passport photos shot on a plain wall or paper.
+     * Large inputs are processed at up to 2048 px on the long edge.
+     */
+    fun removeBackground(source: Bitmap, colorArgb: Int, tolerance: Float): Bitmap {
+        val maxEdge = max(source.width, source.height)
+        val working = if (maxEdge > BACKGROUND_WORK_DIM) {
+            val scale = BACKGROUND_WORK_DIM.toFloat() / maxEdge
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).roundToInt().coerceAtLeast(1),
+                (source.height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, true)
+        } ?: return source
+        if (!working.isMutable) return working
+
+        val width = working.width
+        val height = working.height
+        val pixels = IntArray(width * height)
+        working.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        fun accumulate(index: Int) {
+            val color = pixels[index]
+            rSum += Color.red(color)
+            gSum += Color.green(color)
+            bSum += Color.blue(color)
+            count++
+        }
+        for (x in 0 until width) {
+            accumulate(x)
+            accumulate((height - 1) * width + x)
+        }
+        for (y in 1 until height - 1) {
+            accumulate(y * width)
+            accumulate(y * width + width - 1)
+        }
+        if (count == 0L) return working
+        val refR = (rSum / count).toInt()
+        val refG = (gSum / count).toInt()
+        val refB = (bSum / count).toInt()
+        val maxDistance = tolerance.coerceIn(0.01f, 0.45f) * MAX_RGB_DISTANCE
+        val maxDistanceSq = maxDistance * maxDistance
+
+        fun isBackground(color: Int): Boolean {
+            val dr = Color.red(color) - refR
+            val dg = Color.green(color) - refG
+            val db = Color.blue(color) - refB
+            return (dr * dr + dg * dg + db * db) <= maxDistanceSq
+        }
+
+        val background = BooleanArray(width * height)
+        val queue = IntArray(width * height)
+        var head = 0
+        var tail = 0
+        fun seed(index: Int) {
+            if (!background[index] && isBackground(pixels[index])) {
+                background[index] = true
+                queue[tail++] = index
+            }
+        }
+        for (x in 0 until width) {
+            seed(x)
+            seed((height - 1) * width + x)
+        }
+        for (y in 1 until height - 1) {
+            seed(y * width)
+            seed(y * width + width - 1)
+        }
+        while (head < tail) {
+            val index = queue[head++]
+            val x = index % width
+            val y = index / width
+            if (x > 0) seed(index - 1)
+            if (x < width - 1) seed(index + 1)
+            if (y > 0) seed(index - width)
+            if (y < height - 1) seed(index + width)
+        }
+
+        var replaced = false
+        for (index in pixels.indices) {
+            if (background[index]) {
+                pixels[index] = colorArgb
+                replaced = true
+            }
+        }
+        if (replaced) working.setPixels(pixels, 0, width, 0, 0, width, height)
+        return working
+    }
+
+    /**
+     * Builds a colour matrix for [adjustments], or `null` when the default
+     * (no-op) adjustments are active. Sharpness is reserved for a later phase.
+     */
+    fun buildColorMatrix(adjustments: ImageAdjustments): ColorMatrix? {
+        if (adjustments.isDefault) return null
+        val matrix = ColorMatrix()
+
+        val saturation = if (adjustments.grayscale) 0f else (1f + adjustments.saturation * 1.5f).coerceAtLeast(0f)
+        if (saturation != 1f) {
+            val satMatrix = ColorMatrix().apply { setSaturation(saturation) }
+            matrix.postConcat(satMatrix)
+        }
+
+        val contrast = (1f + adjustments.contrast).coerceAtLeast(0.1f)
+        if (contrast != 1f) {
+            val translate = 128f * (1f - contrast)
+            val contrastMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            matrix.postConcat(contrastMatrix)
+        }
+
+        val gain = (1f + adjustments.exposure * 0.8f).coerceAtLeast(0.1f)
+        if (gain != 1f) {
+            val gainMatrix = ColorMatrix(
+                floatArrayOf(
+                    gain, 0f, 0f, 0f, 0f,
+                    0f, gain, 0f, 0f, 0f,
+                    0f, 0f, gain, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            matrix.postConcat(gainMatrix)
+        }
+
+        val brightness = adjustments.brightness * 110f
+        val warmth = adjustments.warmth * 36f
+        if (brightness != 0f || warmth != 0f) {
+            val offsetMatrix = ColorMatrix(
+                floatArrayOf(
+                    1f, 0f, 0f, 0f, brightness + warmth,
+                    0f, 1f, 0f, 0f, brightness,
+                    0f, 0f, 1f, 0f, brightness - warmth,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            matrix.postConcat(offsetMatrix)
+        }
+        return matrix
+    }
+
+    private fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float {
+        val dx = x1 - x2
+        val dy = y1 - y2
+        return sqrt(dx * dx + dy * dy)
+    }
+}

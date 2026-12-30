@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "id": "docstudio-delete-after-24h",
+      "status": "Enabled",
+      "filter": {
+        "prefix": "shops/"
+      },
+      "expiration": {
+        "days": 1
+      }
+    }
+  ]
+}

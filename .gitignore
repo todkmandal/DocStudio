@@ -1,0 +1,37 @@
+# Machine-specific Android / Gradle files
+local.properties
+.gradle/
+.kotlin/
+build/
+**/build/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# IDE
+.idea/
+*.iml
+*.hprof
+.DS_Store
+Thumbs.db
+
+# Release signing (never commit)
+keystore.properties
+*.jks
+*.keystore
+
+# PC agent build output and local runtime data
+agent/dist/
+agent/docstudio-agent
+*.exe
+*.test
+
+# Relay / Cloudflare
+relay/node_modules/
+relay/.wrangler/
+relay/dist/
+relay/shop-credentials.json
+relay/shop-credentials*.json
+
+# Local logs / temp
+*.log

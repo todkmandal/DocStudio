@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f4c81">
+  <meta name="robots" content="noindex, nofollow">
+  <title>DocStudio · Send to shop</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <!-- Google AdSense: replace ca-pub-0000000000000000 with your real publisher ID -->
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-0000000000000000" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">DS</span>
+      <div>
+        <h1>DocStudio</h1>
+        <p id="shop-name" class="muted">Send files to shop</p>
+      </div>
+    </div>
+    <span class="pill">Secure upload</span>
+  </header>
+
+  <main class="wrap">
+    <section id="intake-error" class="card error-card" hidden>
+      <h2>QR code not valid</h2>
+      <p id="intake-error-text">This print link is invalid or has expired. Please ask the shop staff for a fresh QR code.</p>
+    </section>
+
+    <div id="intake-content" hidden>
+      <section id="upload-card" class="card">
+        <div class="steps">
+          <span class="step-badge">1</span>
+          <div>
+            <h2>Choose a photo or document</h2>
+            <p class="muted small">Photo (JPG, PNG, WebP) or PDF — it goes straight to the shop's <strong>Received files</strong>. The shop can edit, print, share or export it.</p>
+          </div>
+        </div>
+
+        <input id="file-input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" hidden>
+        <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+
+        <div class="button-row">
+          <button id="camera-btn" class="btn btn-primary" type="button">Take photo</button>
+          <button id="choose-btn" class="btn btn-ghost" type="button">Choose file</button>
+        </div>
+
+        <div id="file-summary" class="file-summary" hidden>
+          <div class="file-thumb-wrap">
+            <img id="file-thumb" alt="" hidden>
+            <span id="file-pdf-badge" class="file-pdf-badge" aria-hidden="true">PDF</span>
+          </div>
+          <div class="file-info">
+            <strong id="file-name" class="file-name"></strong>
+            <span id="file-meta" class="muted small"></span>
+          </div>
+          <button id="clear-file-btn" class="btn btn-icon" type="button" aria-label="Remove file">✕</button>
+        </div>
+
+        <hr class="divider">
+
+        <div class="steps">
+          <span class="step-badge">2</span>
+          <div>
+            <h2>Send to Received files</h2>
+            <p class="muted small">Add a short name so the shop knows whose file it is.</p>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Name / title for the shop</span>
+          <input id="title-input" type="text" maxlength="120" autocomplete="off" placeholder="e.g. Aadhaar photo — Rahul">
+        </label>
+
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+
+        <button id="upload-btn" class="btn btn-primary btn-block" type="button" disabled>Send to shop</button>
+        <p id="limits-note" class="muted small center">Files are deleted automatically within 24 hours.</p>
+
+        <details class="direct-print">
+          <summary>Print directly on the shop PC (no editing)</summary>
+          <p class="muted small">Optional: send a PDF straight to the shop's print queue. Photos are converted to an A4 PDF on your phone.</p>
+          <div class="grid-2">
+            <label class="field">
+              <span>Paper</span>
+              <select id="paper-select">
+                <option value="A4">A4</option>
+                <option value="Letter">Letter</option>
+                <option value="A3">A3</option>
+                <option value="A5">A5</option>
+                <option value="Legal">Legal</option>
+              </select>
+            </label>
+            <div class="field">
+              <span>Copies</span>
+              <div class="stepper">
+                <button id="copies-minus" class="btn btn-icon" type="button" aria-label="Fewer copies">−</button>
+                <output id="copies-value" aria-live="polite">1</output>
+                <button id="copies-plus" class="btn btn-icon" type="button" aria-label="More copies">+</button>
+              </div>
+            </div>
+          </div>
+          <label class="switch-row">
+            <span>
+              <strong>Colour print</strong>
+              <small class="muted">Turn off for black &amp; white.</small>
+            </span>
+            <input id="color-toggle" type="checkbox" checked>
+          </label>
+          <label class="switch-row">
+            <span>
+              <strong>Double-sided</strong>
+              <small class="muted">Only if the shop printer supports duplex.</small>
+            </span>
+            <input id="duplex-toggle" type="checkbox">
+          </label>
+          <button id="direct-print-btn" class="btn btn-ghost btn-block" type="button" disabled>Send to PC print queue</button>
+        </details>
+      </section>
+    </div>
+
+    <section id="progress-card" class="card center" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <h2 id="progress-title">Sending…</h2>
+      <p id="progress-text" class="muted">Keep this page open.</p>
+    </section>
+
+    <section id="result-card" class="card" hidden>
+      <div class="result-head">
+        <div>
+          <p id="result-kicker" class="muted small">Received files</p>
+          <h2 id="result-title">Document</h2>
+        </div>
+        <span id="result-status" class="status-badge">Received</span>
+      </div>
+      <p id="result-detail" class="result-detail"></p>
+      <p id="result-error" class="form-error" role="alert" hidden></p>
+      <dl id="result-meta-list" class="meta-list" hidden>
+        <div><dt>Receipt</dt><dd id="result-receipt">—</dd></div>
+        <div><dt>Options</dt><dd id="result-meta">—</dd></div>
+      </dl>
+      <div class="button-row">
+        <button id="cancel-btn" class="btn btn-ghost" type="button" hidden>Cancel job</button>
+        <button id="new-job-btn" class="btn btn-primary" type="button">Send another file</button>
+      </div>
+      <p id="result-footnote" class="muted small center">The shop can see this file in the DocStudio app under Received files. It is removed from the relay automatically within 24 hours.</p>
+    </section>
+
+    <section id="offline-card" class="card center" hidden>
+      <h2>You are offline</h2>
+      <p class="muted">Reconnect to the internet to upload and check your file.</p>
+    </section>
+  </main>
+
+  <section class="ad-slot card" aria-label="Advertisement">
+    <p class="ad-label muted small">Ad</p>
+    <!-- Replace data-ad-client/data-ad-slot with your real AdSense values. -->
+    <ins class="adsbygoogle"
+      style="display:block; min-height:60px"
+      data-ad-client="ca-pub-0000000000000000"
+      data-ad-slot="0000000000"
+      data-ad-format="auto"
+      data-full-width-responsive="true"></ins>
+  </section>
+
+  <footer class="footer muted small">
+    <span>DocStudio local print relay</span>
+    <span>·</span>
+    <span>No account needed</span>
+  </footer>
+
+  <noscript><p class="noscript">DocStudio needs JavaScript to send your file.</p></noscript>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

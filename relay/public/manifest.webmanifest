@@ -1,0 +1,19 @@
+{
+  "name": "DocStudio Print",
+  "short_name": "DocStudio",
+  "description": "Upload a PDF or photo to your local print shop and follow the print job live.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#0f4c81",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
