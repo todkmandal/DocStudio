@@ -75,9 +75,33 @@ if (-not $AdminToken) {
 
 Write-Host "==> Creating R2 bucket docstudio-relay-files (ok if it already exists)..." -ForegroundColor Cyan
 $ErrorActionPreference = "Continue"
-& $npxPath --yes wrangler@4 r2 bucket create docstudio-relay-files 2>&1 | ForEach-Object { Write-Host "    $_" }
+$r2Out = & $npxPath --yes wrangler@4 r2 bucket create docstudio-relay-files 2>&1 | ForEach-Object { "$_" }
 $ErrorActionPreference = $savedPref
+$r2Text = $r2Out -join "`n"
+$r2Out | ForEach-Object { Write-Host "    $_" }
+if ($r2Text -match '10042' -or $r2Text -match 'enable R2') {
+    throw "R2 is not enabled for this Cloudflare account. Open https://dash.cloudflare.com/ -> R2 Object Storage -> Enable R2 (add a payment method if asked; the free tier is 10 GB), then rerun this script."
+}
 
+if (-not $KvNamespaceId) {
+    Write-Host "==> Looking up existing KV namespace SHOPS_KV..." -ForegroundColor Cyan
+    $ErrorActionPreference = "Continue"
+    $kvListRaw = & $npxPath --yes wrangler@4 kv namespace list 2>$null | Out-String
+    $ErrorActionPreference = $savedPref
+    try {
+        $kvStart = $kvListRaw.IndexOf("[")
+        if ($kvStart -ge 0) {
+            $kvJson = $kvListRaw.Substring($kvStart) | ConvertFrom-Json
+            $existingKv = $kvJson | Where-Object { $_.title -eq "SHOPS_KV" } | Select-Object -First 1
+            if ($existingKv -and $existingKv.id) {
+                $KvNamespaceId = $existingKv.id
+                Write-Host "    Using existing KV namespace: $KvNamespaceId"
+            }
+        }
+    } catch {
+        Write-Host "    Could not parse existing KV list; will try creating it." -ForegroundColor Yellow
+    }
+}
 if (-not $KvNamespaceId) {
     Write-Host "==> Creating KV namespace SHOPS_KV..." -ForegroundColor Cyan
     $ErrorActionPreference = "Continue"
@@ -104,7 +128,8 @@ if ($PublicUrl) {
     $urlPattern = '(?m)(^\s*RELAY_PUBLIC_URL\s*=\s*")[^"]*(")'
     $toml = [regex]::Replace($toml, $urlPattern, { param($m) $m.Groups[1].Value + $cleanUrl + $m.Groups[2].Value })
 }
-Set-Content -Path $tomlPath -Value $toml -Encoding UTF8 -NoNewline
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($tomlPath, $toml, $utf8NoBom)
 Write-Host "    KV namespace id: $KvNamespaceId"
 
 Write-Host "==> Storing RELAY_ADMIN_TOKEN as a Worker secret..." -ForegroundColor Cyan
@@ -129,7 +154,7 @@ if (-not $SkipDeploy) {
             $urlPattern = '(?m)(^\s*RELAY_PUBLIC_URL\s*=\s*")[^"]*(")'
             $toml = Get-Content $tomlPath -Raw
             $toml = [regex]::Replace($toml, $urlPattern, { param($m) $m.Groups[1].Value + $PublicUrl + $m.Groups[2].Value })
-            Set-Content -Path $tomlPath -Value $toml -Encoding UTF8 -NoNewline
+            [System.IO.File]::WriteAllText($tomlPath, $toml, $utf8NoBom)
             Write-Host "==> Redeploying with RELAY_PUBLIC_URL=$PublicUrl ..." -ForegroundColor Cyan
             & $npxPath --yes wrangler@4 deploy
             if ($LASTEXITCODE -ne 0) { throw "Second wrangler deploy failed." }
@@ -156,7 +181,7 @@ if ($PublicUrl -and -not $SkipShop -and -not $SkipDeploy) {
         $credPath = Join-Path $relayDir "shop-credentials.json"
         $shop | ConvertTo-Json -Depth 8 | Set-Content -Path $credPath -Encoding UTF8
         Write-Host ""
-        Write-Host "Shop provisioned. Credentials saved to relay/shop-credentials.json (git-ignored — keep private):" -ForegroundColor Green
+        Write-Host "Shop provisioned. Credentials saved to relay/shop-credentials.json (git-ignored - keep private):" -ForegroundColor Green
         Write-Host ("    Shop ID:       {0}" -f $shop.shop.id)
         Write-Host ("    Agent token:   {0}" -f $shop.shop.agentToken)
         Write-Host ("    Intake code:   {0}" -f $shop.shop.intakeCode)

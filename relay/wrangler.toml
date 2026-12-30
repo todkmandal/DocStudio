@@ -1,4 +1,4 @@
-# DocStudio relay — Cloudflare Worker + Durable Object + R2 + KV + static PWA.
+# DocStudio relay â€” Cloudflare Worker + Durable Object + R2 + KV + static PWA.
 #
 # Replace the placeholder ids before deploying (see relay/README.md).
 # 24h retention is enforced three ways:
@@ -28,7 +28,7 @@ bucket_name = "docstudio-relay-files"
 [[kv_namespaces]]
 binding = "SHOPS_KV"
 # Replace with the id printed by `wrangler kv namespace create SHOPS_KV`.
-id = "00000000000000000000000000000000"
+id = "bb2e3927fc2847f7b85088d467ee5b14"
 
 [triggers]
 # Every 10 minutes: sweep expired jobs and orphaned R2 objects older than 24h.
@@ -49,4 +49,4 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/healthz"]
 
 # Secrets (set with `wrangler secret put`):
-#   RELAY_ADMIN_TOKEN  — required for POST/GET /api/v1/shops
+#   RELAY_ADMIN_TOKEN  â€” required for POST/GET /api/v1/shops
