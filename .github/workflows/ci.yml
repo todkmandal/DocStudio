@@ -29,6 +29,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default `tools` package no longer exists in the SDK
+          # repository and makes sdkmanager exit 1 on current runners.
+          packages: "platform-tools"
 
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
