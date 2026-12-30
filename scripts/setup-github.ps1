@@ -67,18 +67,23 @@ if (-not $SkipCreateRepo) {
 }
 
 Set-Location $root
+# PowerShell 5.1 turns native stderr (e.g. git's CRLF warnings) into a
+# terminating error when ErrorActionPreference is Stop. Keep it at Continue
+# for git and check $LASTEXITCODE explicitly instead.
+$ErrorActionPreference = "Continue"
 if (-not (Test-Path (Join-Path $root ".git"))) {
     Write-Host "==> Initialising git repository on branch $Branch..." -ForegroundColor Cyan
     git init | Out-Null
-    git checkout -b $Branch 2>$null
-    if ($LASTEXITCODE -ne 0) { git branch -M $Branch }
+    git checkout -b $Branch *> $null
+    if ($LASTEXITCODE -ne 0) { git branch -M $Branch | Out-Null }
 }
-git symbolic-ref HEAD "refs/heads/$Branch" 2>$null | Out-Null
+git symbolic-ref HEAD "refs/heads/$Branch" *> $null
 git config user.name "DocStudio"
 git config user.email "$Owner@users.noreply.github.com"
 
 Write-Host "==> Staging and committing workspace..." -ForegroundColor Cyan
 git add -A
+if ($LASTEXITCODE -ne 0) { throw "git add failed." }
 $staged = git diff --cached --name-only
 if ($staged) {
     git commit -m $CommitMessage | Out-Host
@@ -88,8 +93,12 @@ if ($staged) {
 }
 
 Write-Host "==> Pushing $Branch to https://github.com/$Owner/$Repo ..." -ForegroundColor Cyan
-git remote remove origin 2>$null | Out-Null
+$remotes = @(git remote)
+if ($remotes -contains "origin") {
+    git remote remove origin | Out-Null
+}
 git remote add origin "https://github.com/$Owner/$Repo.git"
+if ($LASTEXITCODE -ne 0) { throw "git remote add failed." }
 $pushUrl = "https://x-access-token:$Token@github.com/$Owner/$Repo.git"
 git push $pushUrl "HEAD:$Branch" --force-with-lease
 if ($LASTEXITCODE -ne 0) {
@@ -97,7 +106,9 @@ if ($LASTEXITCODE -ne 0) {
     git push $pushUrl "HEAD:$Branch"
     if ($LASTEXITCODE -ne 0) { throw "git push failed. Check that the token has repo + workflow scopes." }
 }
-git branch "--set-upstream-to=origin/$Branch" $Branch 2>$null | Out-Null
+git branch "--set-upstream-to=origin/$Branch" $Branch *> $null
+
+$ErrorActionPreference = "Stop"
 
 Write-Host ""
 Write-Host "Pushed to https://github.com/$Owner/$Repo" -ForegroundColor Green
