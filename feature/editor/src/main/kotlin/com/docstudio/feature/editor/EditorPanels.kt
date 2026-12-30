@@ -892,6 +892,20 @@ fun layerTypeLabel(layer: Layer): String = when (layer) {
 
 // ------------------------------------------------------------ Page setup
 
+/** Units offered for the custom page size fields; page sizes are stored in mm. */
+private enum class PageSizeUnit(val label: String, val factorToMm: Double) {
+    MM("mm", 1.0),
+    CM("cm", 10.0),
+    INCH("inch", 25.4),
+    ;
+
+    fun toMm(value: Double): Double = value * factorToMm
+    fun fromMm(valueMm: Double): Double = valueMm / factorToMm
+}
+
+private fun formatUnitValue(value: Double): String =
+    String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+
 @Composable
 fun PageSetupPanel(
     ui: EditorUiState,
@@ -899,16 +913,19 @@ fun PageSetupPanel(
     onDismiss: () -> Unit,
 ) {
     val page = ui.page ?: return
-    var customWidth by remember(page.id, page.size.widthMm) {
-        mutableStateOf(formatPageMm(page.size.widthMm))
+    var sizeUnit by remember(page.id) { mutableStateOf(PageSizeUnit.MM) }
+    var customWidth by remember(page.id, page.size.widthMm, sizeUnit) {
+        mutableStateOf(formatUnitValue(sizeUnit.fromMm(page.size.widthMm)))
     }
-    var customHeight by remember(page.id, page.size.heightMm) {
-        mutableStateOf(formatPageMm(page.size.heightMm))
+    var customHeight by remember(page.id, page.size.heightMm, sizeUnit) {
+        mutableStateOf(formatUnitValue(sizeUnit.fromMm(page.size.heightMm)))
     }
     val parsedWidth = customWidth.trim().replace(',', '.').toDoubleOrNull()
     val parsedHeight = customHeight.trim().replace(',', '.').toDoubleOrNull()
-    val customValid = parsedWidth != null && parsedHeight != null &&
-        parsedWidth in 20.0..2000.0 && parsedHeight in 20.0..2000.0
+    val widthMm = parsedWidth?.let { sizeUnit.toMm(it) }
+    val heightMm = parsedHeight?.let { sizeUnit.toMm(it) }
+    val customValid = widthMm != null && heightMm != null &&
+        widthMm in 20.0..2000.0 && heightMm in 20.0..2000.0
     EditorSheet {
         SheetHeader(
             icon = Icons.Rounded.Description,
@@ -986,7 +1003,16 @@ fun PageSetupPanel(
                 )
             }
         }
-        SectionLabel("Custom size (mm)")
+        SectionLabel("Custom size")
+        FlowRowChips {
+            PageSizeUnit.entries.forEach { unit ->
+                FilterChip(
+                    selected = sizeUnit == unit,
+                    onClick = { sizeUnit = unit },
+                    label = { Text(unit.label) },
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1018,8 +1044,8 @@ fun PageSetupPanel(
             )
             OutlinedButton(
                 onClick = {
-                    if (parsedWidth != null && parsedHeight != null) {
-                        viewModel.setCustomPageSize(parsedWidth, parsedHeight)
+                    if (widthMm != null && heightMm != null) {
+                        viewModel.setCustomPageSize(widthMm, heightMm)
                     }
                 },
                 enabled = customValid,
@@ -1027,7 +1053,7 @@ fun PageSetupPanel(
                 Text("Apply")
             }
         }
-        Hint("Any size from 20 to 2000 mm works (e.g. 50 × 70 mm, 102 × 152 mm, 100 × 200 mm). Export, share and print use this page size.")
+        Hint("Unit chuno (mm/cm/inch) — size 20 se 2000 mm tak, e.g. 50 × 70 mm ya 8.27 × 11.69 inch (A4). Export, share aur print isi exact page size par hoga.")
         SectionLabel("Orientation")
         FlowRowChips {
             FilterChip(
@@ -1051,7 +1077,8 @@ fun PageSetupPanel(
         }
         Hint(
             "Page size: ${String.format(java.util.Locale.US, "%.1f", page.size.widthMm)} × " +
-                "${String.format(java.util.Locale.US, "%.1f", page.size.heightMm)} mm"
+                "${String.format(java.util.Locale.US, "%.1f", page.size.heightMm)} mm · " +
+                "${(page.size.widthMm / 25.4 * 300).toInt()} × ${(page.size.heightMm / 25.4 * 300).toInt()} px @300 DPI"
         )
         if (ui.templateSlots.isNotEmpty()) {
             OutlinedButton(

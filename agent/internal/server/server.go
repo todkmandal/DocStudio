@@ -102,6 +102,10 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/ping", s.handlePing)
+	// PC editor web UI (static page from the embedded files; the APIs it
+	// calls still require the pairing token).
+	mux.HandleFunc("GET /editor", s.handleEditorRoot)
+	mux.HandleFunc("GET /editor/", s.handleEditor)
 	mux.HandleFunc("GET /api/v1/printers", s.requireToken(s.handlePrinters))
 	mux.HandleFunc("PUT /api/v1/printers/default", s.requireToken(s.handleSetDefaultPrinter))
 	mux.HandleFunc("POST /api/v1/convert", s.requireToken(s.handleConvert))

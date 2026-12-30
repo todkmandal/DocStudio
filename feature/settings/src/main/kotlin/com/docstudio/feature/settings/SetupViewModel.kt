@@ -1,5 +1,10 @@
 package com.docstudio.feature.settings
 
+import android.content.ContentValues
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.docstudio.core.agent.AgentAddress
@@ -19,13 +24,17 @@ import com.docstudio.core.datastore.RelaySettings
 import com.docstudio.core.datastore.SettingsRepository
 import com.docstudio.core.datastore.ShopProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 enum class SetupStep { SHOP, CONNECTION, AGENT, DEFAULTS }
@@ -79,6 +88,11 @@ data class SetupUiState(
     val installBusy: Boolean = false,
     val installError: String? = null,
     val installNotice: String? = null,
+    val softwareBusy: Boolean = false,
+    val softwareError: String? = null,
+    val softwareNotice: String? = null,
+    val shareFilePath: String? = null,
+    val shareRequest: Int = 0,
 
     // Step 4 — editable print defaults
     val copies: Int = 1,
@@ -107,6 +121,7 @@ data class SetupUiState(
 @HiltViewModel
 class SetupViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SetupUiState())
@@ -559,6 +574,110 @@ class SetupViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Downloads the running PC agent executable (from the paired agent's own
+     * /api/v1/software/download endpoint) into the phone's Downloads folder,
+     * so the shop PC software can be fetched and copied from the app itself.
+     */
+    fun downloadAgentSoftware() {
+        val snapshot = _state.value
+        if (!snapshot.agentConnected || snapshot.softwareBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(softwareBusy = true, softwareError = null, softwareNotice = null) }
+            try {
+                val (bytes, name) = fetchAgentBytes(snapshot)
+                val where = withContext(Dispatchers.IO) { saveAgentToDownloads(bytes, name) }
+                _state.update {
+                    it.copy(
+                        softwareBusy = false,
+                        softwareNotice = "PC agent download ho gaya: $where",
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                _state.update { it.copy(softwareBusy = false) }
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        softwareBusy = false,
+                        softwareError = error.message ?: "PC agent download nahi ho paya.",
+                    )
+                }
+            }
+        }
+    }
+
+    /** Downloads the agent executable and queues it for the Android share sheet. */
+    fun shareAgentSoftware() {
+        val snapshot = _state.value
+        if (!snapshot.agentConnected || snapshot.softwareBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(softwareBusy = true, softwareError = null, softwareNotice = null) }
+            try {
+                val (bytes, name) = fetchAgentBytes(snapshot)
+                val file = withContext(Dispatchers.IO) { writeAgentCache(bytes, name) }
+                _state.update {
+                    it.copy(
+                        softwareBusy = false,
+                        shareFilePath = file.absolutePath,
+                        shareRequest = it.shareRequest + 1,
+                        softwareNotice = "PC agent file ready hai — share sheet khul raha hai.",
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                _state.update { it.copy(softwareBusy = false) }
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        softwareBusy = false,
+                        softwareError = error.message ?: "PC agent share ke liye ready nahi ho paya.",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchAgentBytes(snapshot: SetupUiState): Pair<ByteArray, String> {
+        val stored = settingsRepository.agentSettings.first()
+        val host = snapshot.agentHost.ifBlank { stored.host }
+        val port = snapshot.agentPort.toIntOrNull() ?: stored.port.takeIf { it > 0 } ?: AgentProtocol.DEFAULT_PORT
+        val token = snapshot.agentToken.ifBlank { stored.token }
+        val client = HttpAgentClient(AgentEndpoint(host, port, token))
+        val bytes = withContext(Dispatchers.IO) { client.downloadSoftware() }
+        if (bytes.isEmpty()) throw IllegalStateException("Agent se khaali file mili.")
+        val infoName = snapshot.software?.fileName?.trim().orEmpty()
+        val name = infoName.ifBlank { "docstudio-agent.exe" }.substringAfterLast('/').substringAfterLast('\\')
+        return bytes to name.ifBlank { "docstudio-agent.exe" }
+    }
+
+    private fun saveAgentToDownloads(bytes: ByteArray, name: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DocStudio")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Downloads folder me file nahi ban payi.")
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("Download file likh nahi paye.")
+            return "Downloads/DocStudio/$name"
+        }
+        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir, "DocStudio")
+            .apply { mkdirs() }
+        val file = File(dir, name)
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
+    private fun writeAgentCache(bytes: ByteArray, name: String): File {
+        val dir = File(context.cacheDir, "shared-agent").apply { mkdirs() }
+        val file = File(dir, name)
+        file.writeBytes(bytes)
+        return file
     }
 
     // -------------------------------------------------------- step 4: defaults

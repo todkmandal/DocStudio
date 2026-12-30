@@ -55,10 +55,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
 import com.docstudio.core.datastore.ConnectionMode
 import com.docstudio.core.datastore.PrintDefaults
+import java.io.File
 
 /**
  * One-time full-system setup (also reopenable from Settings):
@@ -77,6 +81,26 @@ fun SetupScreen(
 
     LaunchedEffect(state.finished) {
         if (state.finished) onDone()
+    }
+
+    val context = LocalContext.current
+    LaunchedEffect(state.shareRequest) {
+        val path = state.shareFilePath
+        if (state.shareRequest > 0 && path != null) {
+            try {
+                val file = File(path)
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, "DocStudio PC Agent — shop PC par chalao, phir app me pairing token daalo.")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Share PC agent"))
+            } catch (_: Exception) {
+                // Share sheet khulne me dikkat ho to notice text neeche dikhta rahega.
+            }
+        }
     }
 
     Scaffold(
@@ -531,6 +555,39 @@ private fun AgentStep(state: SetupUiState, viewModel: SetupViewModel) {
                         )
                     }
                 }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::downloadAgentSoftware,
+                        enabled = state.agentConnected && !state.softwareBusy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Download agent")
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::shareAgentSoftware,
+                        enabled = state.agentConnected && !state.softwareBusy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Share agent")
+                    }
+                }
+                Text(
+                    text = "Download/Share se wahi PC agent file milegi jo is samay shop PC par chal rahi hai (Downloads/DocStudio me save hoti hai).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.softwareBusy) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Agent file mil rahi hai…")
+                    }
+                }
+                state.softwareNotice?.let { NoticeText(it) }
+                state.softwareError?.let { ErrorText(it) }
                 state.installNotice?.let { NoticeText(it) }
                 state.installError?.let { ErrorText(it) }
             }

@@ -83,6 +83,18 @@ if ($r2Text -match '10042' -or $r2Text -match 'enable R2') {
     throw "R2 is not enabled for this Cloudflare account. Open https://dash.cloudflare.com/ -> R2 Object Storage -> Enable R2 (add a payment method if asked; the free tier is 10 GB), then rerun this script."
 }
 
+$lifecyclePath = Join-Path $relayDir "r2-lifecycle.json"
+if (Test-Path $lifecyclePath) {
+    Write-Host "==> Applying R2 lifecycle backstop (delete shops/ objects after 1 day)..." -ForegroundColor Cyan
+    $ErrorActionPreference = "Continue"
+    & $npxPath --yes wrangler@4 r2 bucket lifecycle set docstudio-relay-files --file $lifecyclePath --force 2>&1 | ForEach-Object { Write-Host "    $_" }
+    $lifecycleExit = $LASTEXITCODE
+    $ErrorActionPreference = $savedPref
+    if ($lifecycleExit -ne 0) {
+        Write-Host "    Could not apply the R2 lifecycle rule automatically; add it in the dashboard (prefix shops/, delete after 1 day)." -ForegroundColor Yellow
+    }
+}
+
 if (-not $KvNamespaceId) {
     Write-Host "==> Looking up existing KV namespace SHOPS_KV..." -ForegroundColor Cyan
     $ErrorActionPreference = "Continue"
@@ -198,4 +210,4 @@ Write-Host "  1. Start the PC agent with relay polling:"
 Write-Host "       docstudio-agent-windows-amd64.exe -token <pairing-token> -relay-url $PublicUrl -relay-shop <SHOP_ID> -relay-token <AGENT_TOKEN>"
 if (-not $AdminToken) { Write-Host "  2. Store the admin token securely; it is only needed for provisioning shops." }
 Write-Host "  3. In the Android app open Settings -> Shop setup -> Online and paste the intake link to pair."
-Write-Host "  4. Apply the R2 lifecycle rule from relay/r2-lifecycle.json (prefix shops/, delete after 1 day) in the Cloudflare dashboard if not already set."
+Write-Host "  4. Verify the R2 lifecycle rule (prefix shops/, delete after 1 day) in the dashboard under R2 -> docstudio-relay-files -> Settings -> Object lifecycle rules."

@@ -28,6 +28,7 @@ agent/docstudio-agent
 
 # Relay / Cloudflare
 relay/node_modules/
+.wrangler/
 relay/.wrangler/
 relay/dist/
 relay/shop-credentials.json

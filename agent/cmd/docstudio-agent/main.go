@@ -323,6 +323,7 @@ func run(args []string) error {
 	}
 	for _, u := range localURLs(cfg.Port) {
 		logf("API: %s", u)
+		logf("Editor (is PC par editing): %s/editor", u)
 	}
 	if responder != nil {
 		logf("UDP discovery port: %d", cfg.DiscoveryPort)

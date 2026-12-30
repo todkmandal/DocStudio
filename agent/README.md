@@ -11,6 +11,14 @@ network. No cloud account or internet connection is needed.
 - Watches USB inbox folders and prints PDFs copied over USB.
 - Polls the optional DocStudio cloud relay outbound (no inbound ports) so jobs
   uploaded from the PWA QR intake page at the shop also print here.
+- Serves a built-in **PC editor** at `http://<pc-address>:47820/editor` — the
+  full editing suite (crop, rotate, flip, brightness/contrast/saturation/blur,
+  B&W, text, shapes, passport/Aadhaar/grid sheets, custom page size in
+  mm/cm/inch/px, exact-KB and original-size export) plus direct printing on
+  this PC's printers and loading relay Received files. Works fully offline;
+  the pairing token stays required for every API it calls.
+- Lets the Android app **download/share this exact agent executable** from
+  Settings → Shop setup → PC agent software (Download agent / Share agent).
 - Deletes job files automatically after **24 hours**.
 - One static binary per platform, no installer or runtime needed.
 
@@ -31,6 +39,7 @@ network. No cloud account or internet connection is needed.
    agent name: SHOP-PC
    pairing token: K7M4Q2XA
    API: http://192.168.1.20:47820
+   Editor (is PC par editing): http://192.168.1.20:47820/editor
    UDP discovery port: 47821
    USB inbox: C:\Users\shop\AppData\Roaming\docstudio-agent\inbox
    spool: C:\Users\shop\AppData\Roaming\docstudio-agent\data\jobs (jobs are deleted automatically after 24h)

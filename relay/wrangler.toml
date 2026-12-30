@@ -1,4 +1,4 @@
-# DocStudio relay â€” Cloudflare Worker + Durable Object + R2 + KV + static PWA.
+# DocStudio relay Ã¢â‚¬â€ Cloudflare Worker + Durable Object + R2 + KV + static PWA.
 #
 # Replace the placeholder ids before deploying (see relay/README.md).
 # 24h retention is enforced three ways:
@@ -40,6 +40,11 @@ crons = ["*/10 * * * *"]
 RELAY_PUBLIC_URL = "https://relay.example.com"
 # Maximum accepted PDF size in bytes (default 25 MB).
 MAX_UPLOAD_BYTES = "26214400"
+# Free-tier guardrails: at most 100 print jobs + 50 inbox files per shop, each
+# capped at 25 MB, so one shop can never exceed ~3.75 GB of the 10 GB free R2
+# quota even if the 24h sweep were delayed (lifecycle deletes after 1 day).
+MAX_JOBS_PER_SHOP = "100"
+MAX_INBOX_PER_SHOP = "50"
 
 # Static PWA (public/). API + health routes always hit the Worker first.
 [assets]
@@ -49,4 +54,4 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/healthz"]
 
 # Secrets (set with `wrangler secret put`):
-#   RELAY_ADMIN_TOKEN  â€” required for POST/GET /api/v1/shops
+#   RELAY_ADMIN_TOKEN  Ã¢â‚¬â€ required for POST/GET /api/v1/shops

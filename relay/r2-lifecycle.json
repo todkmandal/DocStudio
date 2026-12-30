@@ -1,13 +1,19 @@
 {
   "rules": [
     {
+      "id": "Default Multipart Abort Rule",
+      "enabled": true,
+      "conditions": {},
+      "abortMultipartUploadsTransition": {
+        "condition": { "type": "Age", "maxAge": 604800 }
+      }
+    },
+    {
       "id": "docstudio-delete-after-24h",
-      "status": "Enabled",
-      "filter": {
-        "prefix": "shops/"
-      },
-      "expiration": {
-        "days": 1
+      "enabled": true,
+      "conditions": { "prefix": "shops/" },
+      "deleteObjectsTransition": {
+        "condition": { "type": "Age", "maxAge": 86400 }
       }
     }
   ]
