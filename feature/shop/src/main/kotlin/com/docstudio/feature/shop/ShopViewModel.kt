@@ -181,12 +181,32 @@ class ShopViewModel @Inject constructor(
             _events.tryEmit(ShopEvent.Message("Pair a cloud relay shop in Print preview first."))
             return
         }
+        // Shop details ride along in the QR link so the customer's page opens
+        // as a branded shop page (name, owner, phone, address, note).
+        fun enc(value: String) = java.net.URLEncoder.encode(value.trim(), "UTF-8")
+        val base = current.relayIntakeUrl.trim()
+        val brandQuery = listOf(
+            "shop" to current.shopName.ifBlank { current.relayShopName },
+            "owner" to current.ownerName,
+            "phone" to current.phone,
+            "addr" to current.address,
+            "note" to current.footerNote,
+        ).filter { it.second.isNotBlank() }
+            .joinToString("&") { "${it.first}=${enc(it.second)}" }
+        val content = if (brandQuery.isEmpty() || base.contains("shop=")) {
+            base
+        } else {
+            base + (if (base.contains('?')) "&" else "?") + brandQuery
+        }
+        val footerDetails = listOf(current.phone.trim(), current.address.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
         createPoster(
-            title = current.relayShopName.ifBlank { current.shopName }.ifBlank { "DocStudio" },
+            title = current.shopName.ifBlank { current.relayShopName }.ifBlank { "DocStudio" },
             subtitle = "Send files from your phone — camera or file upload",
-            content = current.relayIntakeUrl,
+            content = content,
             caption = "Scan to upload files for printing",
-            footer = "Secure upload · files auto-delete after 24 hours",
+            footer = footerDetails.ifBlank { "Secure upload · files auto-delete after 24 hours" },
             openPrint = openPrint,
         )
     }

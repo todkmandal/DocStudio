@@ -236,7 +236,7 @@ object ImageProcessor {
         if (adjustments.isDefault) return null
         val matrix = ColorMatrix()
 
-        val saturation = if (adjustments.grayscale) 0f else (1f + adjustments.saturation * 1.5f).coerceAtLeast(0f)
+        val saturation = if (adjustments.grayscale) 0f else (1f + adjustments.saturation * 1.5f + adjustments.vibrance * 0.6f).coerceAtLeast(0f)
         if (saturation != 1f) {
             val satMatrix = ColorMatrix().apply { setSaturation(saturation) }
             matrix.postConcat(satMatrix)
@@ -269,14 +269,30 @@ object ImageProcessor {
             matrix.postConcat(gainMatrix)
         }
 
+        if (adjustments.fade != 0f) {
+            val fade = adjustments.fade.coerceIn(-1f, 1f)
+            val scale = (1f - fade * 0.35f).coerceIn(0.3f, 1.35f)
+            val lift = fade * 62f
+            val fadeMatrix = ColorMatrix(
+                floatArrayOf(
+                    scale, 0f, 0f, 0f, lift,
+                    0f, scale, 0f, 0f, lift,
+                    0f, 0f, scale, 0f, lift,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            matrix.postConcat(fadeMatrix)
+        }
+
         val brightness = adjustments.brightness * 110f
         val warmth = adjustments.warmth * 36f
-        if (brightness != 0f || warmth != 0f) {
+        val tint = adjustments.tint * 30f
+        if (brightness != 0f || warmth != 0f || tint != 0f) {
             val offsetMatrix = ColorMatrix(
                 floatArrayOf(
-                    1f, 0f, 0f, 0f, brightness + warmth,
-                    0f, 1f, 0f, 0f, brightness,
-                    0f, 0f, 1f, 0f, brightness - warmth,
+                    1f, 0f, 0f, 0f, brightness + warmth - tint * 0.5f,
+                    0f, 1f, 0f, 0f, brightness + tint,
+                    0f, 0f, 1f, 0f, brightness - warmth - tint * 0.5f,
                     0f, 0f, 0f, 1f, 0f,
                 ),
             )

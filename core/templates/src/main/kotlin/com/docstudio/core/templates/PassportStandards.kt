@@ -94,16 +94,15 @@ private object PassportProfiles {
     val INDIA = PhotoProfile(
         id = "india",
         documentLabel = "Passport",
-        widthMm = 51.0,
-        heightMm = 51.0,
-        headMinMm = 25.0,
-        headMaxMm = 35.0,
-        headNote = "Face 25–35 mm, centred on white background",
+        widthMm = 35.0,
+        heightMm = 45.0,
+        headMinMm = 32.0,
+        headMaxMm = 36.0,
+        headNote = "Head 32–36 mm (chin to crown), centred on white background",
         backgroundNote = "plain white background, no shadows",
-        officialNote = "Indian passport photo: 2 × 2 in (51 × 51 mm) with plain white background, " +
-            "face centred and covering about 70–80% of the frame, no uniform/camouflage, " +
-            "no spectacles, neutral expression, colour photo taken within the last 6 months. " +
-            "Carry a 35 × 45 mm copy as some centres also request it.",
+        officialNote = "Indian passport photo: 35 × 45 mm (3.5 × 4.5 cm) with plain white background, " +
+            "head 32–36 mm from chin to crown, face centred, no uniform/camouflage, " +
+            "no spectacles, neutral expression, colour photo taken within the last 6 months.",
         officialSourceName = "Passport Seva (Ministry of External Affairs, India)",
         officialSourceUrl = "https://www.passportindia.gov.in/AppOnlineProject/welcomeLink",
     )
@@ -267,7 +266,7 @@ private object PassportProfiles {
 
     val VIETNAM = PhotoProfile(
         id = "vietnam",
-        documentLabel = "Passport",
+        documentLabel = "Passport / e-Visa",
         widthMm = 40.0,
         heightMm = 60.0,
         headMinMm = 32.0,
@@ -325,7 +324,8 @@ object PassportStandardCatalog {
 
     private val profileAssignments: Map<String, String> = mapOf(
         "US" to "us", "PR" to "us", "GU" to "us", "VI" to "us", "AS" to "us", "MP" to "us", "UM" to "us",
-        "IN" to "india",
+        "PH" to "us",
+        "IN" to "india", "PK" to "icao",
         "GB" to "uk", "GG" to "uk", "JE" to "uk", "IM" to "uk", "GI" to "uk", "IO" to "uk",
         "CA" to "canada", "BM" to "canada",
         "AU" to "australia", "CX" to "australia", "CC" to "australia", "NF" to "australia", "HM" to "australia",

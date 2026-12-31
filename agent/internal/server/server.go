@@ -39,6 +39,8 @@ type Options struct {
 	Name        string
 	Platform    string
 	Version     string
+	// Port is the agent HTTP port, used to build pairing payloads.
+	Port        int
 	Manager     *jobs.Manager
 	PrinterList func(ctx context.Context) ([]printer.Info, error)
 	Converter   convert.Converter
@@ -58,6 +60,7 @@ type Server struct {
 	name      string
 	platform  string
 	version   string
+	port      int
 	manager   *jobs.Manager
 	printers  func(ctx context.Context) ([]printer.Info, error)
 	converter convert.Converter
@@ -81,6 +84,7 @@ func New(opts Options) *Server {
 		saved:     opts.SavedPrinter,
 		setSaved:  opts.SetSavedPrinter,
 		software:  opts.Software,
+		port:      opts.Port,
 	}
 	if s.version == "" {
 		s.version = version.Version
@@ -119,6 +123,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/software", s.requireToken(s.handleSoftware))
 	mux.HandleFunc("GET /api/v1/software/download", s.requireToken(s.handleSoftwareDownload))
 	mux.HandleFunc("POST /api/v1/software/install", s.requireToken(s.handleSoftwareInstall))
+	// Mobile pairing: PC editor shows the QR/payload, the app connects from it.
+	mux.HandleFunc("GET /api/v1/pairing-code", s.requireToken(s.handlePairingCode))
+	mux.HandleFunc("GET /api/v1/pair-qr.png", s.requireToken(s.handlePairingQr))
 	return mux
 }
 

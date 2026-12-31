@@ -326,6 +326,7 @@ fun AddPanel(
     onShape: () -> Unit,
     onQr: () -> Unit,
     onDraw: () -> Unit,
+    onSticker: (String) -> Unit = {},
 ) {
     EditorSheet {
         SheetHeader(Icons.Rounded.Add, "Add to page", onDone = onDismiss)
@@ -353,6 +354,20 @@ fun AddPanel(
             onDismiss()
             onDraw()
         }
+        SectionLabel("Stickers")
+        FlowRowChips {
+            listOf("⭐", "❤️", "🔥", "👑", "🎉", "✨", "💡", "🎁", "🏆", "⚽", "🚗", "✈️", "🐾", "🌟", "💯", "✅").forEach { emoji ->
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        onSticker(emoji)
+                        onDismiss()
+                    },
+                    label = { Text(emoji) },
+                )
+            }
+        }
+        Hint("Sticker page ke centre me add hoga — drag karke sahi jagah rakho, corner handle se size badlo.")
     }
 }
 
@@ -516,6 +531,29 @@ private fun ImageAdjustSection(
 ) {
     SheetHeader(Icons.Rounded.Image, "Adjust image", layer.name, onDone = onDismiss)
     val adj = layer.adjustments
+    SectionLabel("Filter presets")
+    FlowRowChips {
+        listOf("Original", "Vivid", "Warm", "Cool", "Mono", "Sepia", "Vintage", "Fade").forEach { name ->
+            FilterChip(
+                selected = false,
+                onClick = {
+                    val preset = when (name) {
+                        "Vivid" -> com.docstudio.core.model.ImageAdjustments(saturation = 0.45f, vibrance = 0.5f, contrast = 0.15f)
+                        "Warm" -> com.docstudio.core.model.ImageAdjustments(warmth = 0.5f, saturation = 0.15f)
+                        "Cool" -> com.docstudio.core.model.ImageAdjustments(warmth = -0.45f, tint = -0.12f, saturation = 0.05f)
+                        "Mono" -> com.docstudio.core.model.ImageAdjustments(grayscale = true, contrast = 0.12f)
+                        "Sepia" -> com.docstudio.core.model.ImageAdjustments(warmth = 0.55f, saturation = -0.35f, contrast = 0.08f, fade = 0.14f)
+                        "Vintage" -> com.docstudio.core.model.ImageAdjustments(fade = 0.45f, saturation = -0.3f, warmth = 0.3f, contrast = -0.1f)
+                        "Fade" -> com.docstudio.core.model.ImageAdjustments(fade = 0.6f, contrast = -0.15f, saturation = -0.12f)
+                        else -> com.docstudio.core.model.ImageAdjustments()
+                    }
+                    viewModel.updateAdjustments { preset }
+                    viewModel.commitEdit()
+                },
+                label = { Text(name) },
+            )
+        }
+    }
     LabeledSlider("Brightness", adj.brightness, -1f..1f, signedPercent(adj.brightness),
         { v -> viewModel.updateAdjustments { it.copy(brightness = v) } }, viewModel::commitEdit)
     LabeledSlider("Contrast", adj.contrast, -1f..1f, signedPercent(adj.contrast),
@@ -526,6 +564,12 @@ private fun ImageAdjustSection(
         { v -> viewModel.updateAdjustments { it.copy(exposure = v) } }, viewModel::commitEdit)
     LabeledSlider("Warmth", adj.warmth, -1f..1f, signedPercent(adj.warmth),
         { v -> viewModel.updateAdjustments { it.copy(warmth = v) } }, viewModel::commitEdit)
+    LabeledSlider("Tint (green ↔ magenta)", adj.tint, -1f..1f, signedPercent(adj.tint),
+        { v -> viewModel.updateAdjustments { it.copy(tint = v) } }, viewModel::commitEdit)
+    LabeledSlider("Fade", adj.fade, -1f..1f, signedPercent(adj.fade),
+        { v -> viewModel.updateAdjustments { it.copy(fade = v) } }, viewModel::commitEdit)
+    LabeledSlider("Vibrance", adj.vibrance, -1f..1f, signedPercent(adj.vibrance),
+        { v -> viewModel.updateAdjustments { it.copy(vibrance = v) } }, viewModel::commitEdit)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Black & white", style = MaterialTheme.typography.bodyMedium)
@@ -621,6 +665,100 @@ private fun TextStyleSection(
         selectedArgb = layer.colorArgb,
         onSelect = viewModel::setSelectedTextColor,
     )
+    SectionLabel("Decoration")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = layer.underline,
+            onClick = { viewModel.updateSelectedText { it.copy(underline = !layer.underline) }; viewModel.commitEdit() },
+            label = { Text("Underline") },
+        )
+        FilterChip(
+            selected = layer.strikeThrough,
+            onClick = { viewModel.updateSelectedText { it.copy(strikeThrough = !layer.strikeThrough) }; viewModel.commitEdit() },
+            label = { Text("Strike") },
+        )
+        FilterChip(
+            selected = layer.shadowEnabled,
+            onClick = { viewModel.updateSelectedText { it.copy(shadowEnabled = !layer.shadowEnabled) }; viewModel.commitEdit() },
+            label = { Text("Shadow") },
+        )
+    }
+    LabeledSlider(
+        label = "Letter spacing",
+        value = layer.letterSpacing,
+        valueRange = -0.05f..0.4f,
+        valueText = String.format(java.util.Locale.US, "%.2f em", layer.letterSpacing),
+        onChange = { v -> viewModel.updateSelectedText { it.copy(letterSpacing = v) } },
+        onFinished = viewModel::commitEdit,
+    )
+    LabeledSlider(
+        label = "Line spacing",
+        value = layer.lineSpacing,
+        valueRange = 0.85f..2f,
+        valueText = String.format(java.util.Locale.US, "%.2f", layer.lineSpacing),
+        onChange = { v -> viewModel.updateSelectedText { it.copy(lineSpacing = v) } },
+        onFinished = viewModel::commitEdit,
+    )
+    LabeledSlider(
+        label = "Outline width",
+        value = layer.outlineWidthMm.toFloat(),
+        valueRange = 0f..2f,
+        valueText = String.format(java.util.Locale.US, "%.1f mm", layer.outlineWidthMm),
+        onChange = { v -> viewModel.updateSelectedText { it.copy(outlineWidthMm = v.toDouble()) } },
+        onFinished = viewModel::commitEdit,
+    )
+    SectionLabel("Outline colour")
+    ColorSwatchRow(
+        colors = ObjectColors,
+        selectedArgb = layer.outlineColorArgb,
+        onSelect = { c ->
+            viewModel.updateSelectedText { it.copy(outlineColorArgb = c) }
+            viewModel.commitEdit()
+        },
+    )
+    LabeledSlider(
+        label = "Shadow blur",
+        value = layer.shadowBlurMm.toFloat(),
+        valueRange = 0f..3f,
+        valueText = String.format(java.util.Locale.US, "%.1f mm", layer.shadowBlurMm),
+        onChange = { v -> viewModel.updateSelectedText { it.copy(shadowBlurMm = v.toDouble()) } },
+        onFinished = viewModel::commitEdit,
+    )
+    LabeledSlider(
+        label = "Shadow offset",
+        value = layer.shadowOffsetMm.toFloat(),
+        valueRange = 0f..2f,
+        valueText = String.format(java.util.Locale.US, "%.1f mm", layer.shadowOffsetMm),
+        onChange = { v -> viewModel.updateSelectedText { it.copy(shadowOffsetMm = v.toDouble()) } },
+        onFinished = viewModel::commitEdit,
+    )
+    SectionLabel("Highlight (background)")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = layer.backgroundColorArgb == null,
+            onClick = {
+                viewModel.updateSelectedText { it.copy(backgroundColorArgb = null) }
+                viewModel.commitEdit()
+            },
+            label = { Text("None") },
+        )
+    }
+    ColorSwatchRow(
+        colors = ObjectColors,
+        selectedArgb = layer.backgroundColorArgb ?: layer.colorArgb,
+        onSelect = { c ->
+            viewModel.updateSelectedText { it.copy(backgroundColorArgb = c) }
+            viewModel.commitEdit()
+        },
+    )
+    LabeledSlider(
+        label = "Highlight padding",
+        value = layer.backgroundPaddingMm.toFloat(),
+        valueRange = 0f..4f,
+        valueText = String.format(java.util.Locale.US, "%.1f mm", layer.backgroundPaddingMm),
+        onChange = { v -> viewModel.updateSelectedText { it.copy(backgroundPaddingMm = v.toDouble()) } },
+        onFinished = viewModel::commitEdit,
+    )
 }
 
 @Composable
@@ -636,15 +774,67 @@ private fun ShapeStyleSection(
             com.docstudio.core.model.ShapeKind.RECTANGLE -> "Rectangle"
             com.docstudio.core.model.ShapeKind.ELLIPSE -> "Ellipse"
             com.docstudio.core.model.ShapeKind.LINE -> "Line"
+            com.docstudio.core.model.ShapeKind.TRIANGLE -> "Triangle"
+            com.docstudio.core.model.ShapeKind.STAR -> "Star"
+            com.docstudio.core.model.ShapeKind.ROUNDED_RECTANGLE -> "Rounded rectangle"
         },
         onDone = onDismiss,
     )
+    SectionLabel("Shape")
+    FlowRowChips {
+        com.docstudio.core.model.ShapeKind.entries.forEach { kind ->
+            FilterChip(
+                selected = layer.shape == kind,
+                onClick = { viewModel.setSelectedShapeKind(kind) },
+                label = {
+                    Text(
+                        when (kind) {
+                            com.docstudio.core.model.ShapeKind.RECTANGLE -> "Rectangle"
+                            com.docstudio.core.model.ShapeKind.ELLIPSE -> "Ellipse"
+                            com.docstudio.core.model.ShapeKind.LINE -> "Line"
+                            com.docstudio.core.model.ShapeKind.TRIANGLE -> "Triangle"
+                            com.docstudio.core.model.ShapeKind.STAR -> "Star"
+                            com.docstudio.core.model.ShapeKind.ROUNDED_RECTANGLE -> "Rounded"
+                        },
+                    )
+                },
+            )
+        }
+    }
     SectionLabel("Colour")
     val current = layer.fillColorArgb ?: layer.strokeColorArgb ?: LABEL_COLOR
     ColorSwatchRow(
         colors = ObjectColors,
         selectedArgb = current,
         onSelect = viewModel::setSelectedShapeColor,
+    )
+    if (layer.shape == com.docstudio.core.model.ShapeKind.RECTANGLE ||
+        layer.shape == com.docstudio.core.model.ShapeKind.ROUNDED_RECTANGLE
+    ) {
+        LabeledSlider(
+            label = "Corner radius",
+            value = layer.cornerRadiusMm.toFloat(),
+            valueRange = 0f..20f,
+            valueText = String.format(java.util.Locale.US, "%.1f mm", layer.cornerRadiusMm),
+            onChange = { v -> viewModel.updateSelectedShapeCornerRadius(v.toDouble()) },
+            onFinished = viewModel::commitEdit,
+        )
+    }
+    if (layer.shape != com.docstudio.core.model.ShapeKind.LINE) {
+        SectionLabel("Outline colour")
+        ColorSwatchRow(
+            colors = ObjectColors,
+            selectedArgb = layer.strokeColorArgb ?: current,
+            onSelect = viewModel::setSelectedShapeStrokeColor,
+        )
+    }
+    LabeledSlider(
+        label = "Outline width",
+        value = layer.strokeWidthMm.toFloat(),
+        valueRange = 0f..8f,
+        valueText = String.format(java.util.Locale.US, "%.1f mm", layer.strokeWidthMm),
+        onChange = { v -> viewModel.updateSelectedShapeStrokeWidth(v.toDouble()) },
+        onFinished = viewModel::commitEdit,
     )
 }
 

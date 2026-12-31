@@ -224,6 +224,17 @@ class DocumentRenderer @Inject constructor(
                 style,
             )
             alpha = (opacity * Color.alpha(layer.colorArgb)).roundToInt().coerceIn(0, 255)
+            isUnderlineText = layer.underline
+            isStrikeThruText = layer.strikeThrough
+            letterSpacing = layer.letterSpacing
+            if (layer.shadowEnabled) {
+                setShadowLayer(
+                    (layer.shadowBlurMm * pxPerMm).toFloat(),
+                    (layer.shadowOffsetMm * pxPerMm).toFloat(),
+                    (layer.shadowOffsetMm * pxPerMm).toFloat(),
+                    layer.shadowColorArgb,
+                )
+            }
         }
         val alignment = when (layer.alignment) {
             TextAlignment.START -> Layout.Alignment.ALIGN_NORMAL
@@ -234,10 +245,34 @@ class DocumentRenderer @Inject constructor(
             .obtain(layer.text, 0, layer.text.length, paint, widthPx)
             .setAlignment(alignment)
             .setIncludePad(false)
-            .setLineSpacing(0f, 1.15f)
+            .setLineSpacing(0f, layer.lineSpacing)
             .build()
         canvas.save()
         canvas.translate(bounds.left, bounds.top)
+        layer.backgroundColorArgb?.let { bg ->
+            val pad = (layer.backgroundPaddingMm * pxPerMm).toFloat()
+            val layoutW = layout.width.toFloat()
+            val layoutH = layout.height.toFloat()
+            val x0 = when (layer.alignment) {
+                TextAlignment.START -> 0f
+                TextAlignment.CENTER -> (bounds.width() - layoutW) / 2f
+                TextAlignment.END -> bounds.width() - layoutW
+            }
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = bg
+                alpha = (opacity * Color.alpha(bg)).roundToInt().coerceIn(0, 255)
+            }
+            canvas.drawRoundRect(x0 - pad, -pad, x0 + layoutW + pad, layoutH + pad, pad.coerceAtLeast(0f), pad.coerceAtLeast(0f), bgPaint)
+        }
+        if (layer.outlineWidthMm > 0.0) {
+            val originalStyle = paint.style
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = (layer.outlineWidthMm * pxPerMm).toFloat().coerceAtLeast(1f)
+            paint.color = layer.outlineColorArgb
+            layout.draw(canvas)
+            paint.style = originalStyle
+            paint.color = layer.colorArgb
+        }
         layout.draw(canvas)
         canvas.restore()
     }
@@ -268,7 +303,7 @@ class DocumentRenderer @Inject constructor(
                 style = Paint.Style.FILL
                 alpha = (opacity * Color.alpha(color)).roundToInt().coerceIn(0, 255)
             }
-            drawShapePath(canvas, layer.shape, bounds, paint)
+            drawShapePath(canvas, layer.shape, bounds, paint, (layer.cornerRadiusMm * pxPerMm).toFloat())
         }
         layer.strokeColorArgb?.let { color ->
             if (layer.strokeWidthMm > 0.0) {
@@ -278,16 +313,48 @@ class DocumentRenderer @Inject constructor(
                     strokeWidth = (layer.strokeWidthMm * pxPerMm).toFloat().coerceAtLeast(1f)
                     alpha = (opacity * Color.alpha(color)).roundToInt().coerceIn(0, 255)
                 }
-                drawShapePath(canvas, layer.shape, bounds, paint)
+                drawShapePath(canvas, layer.shape, bounds, paint, (layer.cornerRadiusMm * pxPerMm).toFloat())
             }
         }
     }
 
-    private fun drawShapePath(canvas: Canvas, kind: ShapeKind, bounds: RectF, paint: Paint) {
+    private fun drawShapePath(canvas: Canvas, kind: ShapeKind, bounds: RectF, paint: Paint, cornerRadiusPx: Float = 0f) {
         when (kind) {
-            ShapeKind.RECTANGLE -> canvas.drawRect(bounds, paint)
+            ShapeKind.RECTANGLE -> if (cornerRadiusPx > 0f) {
+                canvas.drawRoundRect(bounds, cornerRadiusPx, cornerRadiusPx, paint)
+            } else {
+                canvas.drawRect(bounds, paint)
+            }
+            ShapeKind.ROUNDED_RECTANGLE -> {
+                val radius = cornerRadiusPx.coerceAtLeast(1f)
+                canvas.drawRoundRect(bounds, radius, radius, paint)
+            }
             ShapeKind.ELLIPSE -> canvas.drawOval(bounds, paint)
             ShapeKind.LINE -> canvas.drawLine(bounds.left, 0f, bounds.right, 0f, paint)
+            ShapeKind.TRIANGLE -> {
+                val path = Path()
+                path.moveTo(bounds.centerX(), bounds.top)
+                path.lineTo(bounds.right, bounds.bottom)
+                path.lineTo(bounds.left, bounds.bottom)
+                path.close()
+                canvas.drawPath(path, paint)
+            }
+            ShapeKind.STAR -> {
+                val path = Path()
+                val cx = bounds.centerX()
+                val cy = bounds.centerY()
+                val outerX = bounds.width() / 2f
+                val outerY = bounds.height() / 2f
+                for (i in 0 until 10) {
+                    val angle = -Math.PI / 2.0 + i * Math.PI / 5.0
+                    val radiusScale = if (i % 2 == 0) 1.0 else 0.45
+                    val x = cx + (kotlin.math.cos(angle) * outerX * radiusScale).toFloat()
+                    val y = cy + (kotlin.math.sin(angle) * outerY * radiusScale).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                canvas.drawPath(path, paint)
+            }
         }
     }
 

@@ -424,6 +424,7 @@ private fun EditorPanelHost(
             onShape = onAddShape,
             onQr = onAddQr,
             onDraw = onStartDraw,
+            onSticker = viewModel::addSticker,
         )
 
         EditorPanel.ADJUST -> AdjustPanel(
@@ -1471,7 +1472,10 @@ private fun ShapeDialog(
         title = { Text("Add shape") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
                     ShapeKind.entries.forEach { option ->
                         FilterChip(
                             selected = kind == option,
@@ -1482,6 +1486,9 @@ private fun ShapeDialog(
                                         ShapeKind.RECTANGLE -> "Rectangle"
                                         ShapeKind.ELLIPSE -> "Ellipse"
                                         ShapeKind.LINE -> "Line"
+                                        ShapeKind.TRIANGLE -> "Triangle"
+                                        ShapeKind.STAR -> "Star"
+                                        ShapeKind.ROUNDED_RECTANGLE -> "Rounded"
                                     },
                                 )
                             },

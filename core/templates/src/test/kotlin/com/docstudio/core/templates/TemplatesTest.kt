@@ -40,7 +40,7 @@ class TemplatesTest {
     fun passportSheetSlotCountsMatchStandardLayouts() {
         assertEquals(30, passportSheetCapacity(PhotoStandard.UK, SheetPaper.A4))
         assertEquals(15, passportSheetCapacity(PhotoStandard.US, SheetPaper.A4))
-        assertEquals(15, passportSheetCapacity(PhotoStandard.INDIA_PASSPORT, SheetPaper.A4))
+        assertEquals(30, passportSheetCapacity(PhotoStandard.INDIA_PASSPORT, SheetPaper.A4))
         assertEquals(9, passportSheetCapacity(PhotoStandard.CANADA, SheetPaper.A4))
         assertEquals(25, passportSheetCapacity(PhotoStandard.CHINA, SheetPaper.A4))
         assertEquals(16, passportSheetCapacity(PhotoStandard.UAE, SheetPaper.A4))

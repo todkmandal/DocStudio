@@ -236,6 +236,11 @@ private fun PassportSheetForm(
     var customMode by remember { mutableStateOf(false) }
     var customWidth by remember { mutableStateOf("210") }
     var customHeight by remember { mutableStateOf("297") }
+    var customPhotoMode by remember { mutableStateOf(false) }
+    var photoUnit by remember { mutableStateOf("CM") }
+    var customPhotoW by remember { mutableStateOf("3.5") }
+    var customPhotoH by remember { mutableStateOf("4.5") }
+    var customDpi by remember { mutableStateOf("300") }
 
     val customW = customWidth.trim().toDoubleOrNull()
     val customH = customHeight.trim().toDoubleOrNull()
@@ -247,17 +252,126 @@ private fun PassportSheetForm(
     } else {
         selectedPreset.toSheetSize()
     }
-    val capacity = if (customMode && !customValid) 0 else passportSheetCapacity(standard, sheet)
+    val dpiValue = customDpi.trim().toIntOrNull()?.coerceIn(72, 1200) ?: 300
+    fun unitToMm(value: Double): Double = when (photoUnit) {
+        "CM" -> value * 10.0
+        "Inch" -> value * 25.4
+        "PX" -> value / dpiValue * 25.4
+        else -> value
+    }
+    val photoW = customPhotoW.trim().replace(',', '.').toDoubleOrNull()?.let { unitToMm(it) }
+    val photoH = customPhotoH.trim().replace(',', '.').toDoubleOrNull()?.let { unitToMm(it) }
+    val customPhotoValid = photoW != null && photoH != null &&
+        photoW in 10.0..200.0 && photoH in 10.0..200.0
+    val effectiveStandard = if (customPhotoMode && customPhotoValid) {
+        PassportStandard(
+            id = "custom-photo",
+            countryCode = "XX",
+            countryName = "Custom",
+            documentLabel = "Photo",
+            widthMm = photoW!!,
+            heightMm = photoH!!,
+            headMinMm = photoH!! * 0.65,
+            headMaxMm = photoH!! * 0.8,
+            headNote = "Custom size ${SheetSize.formatSheetMm(photoW!!)} × ${SheetSize.formatSheetMm(photoH!!)} mm",
+            backgroundNote = "plain background (confirm the requirement)",
+            officialNote = "Custom photo size entered by the operator: " +
+                "${SheetSize.formatSheetMm(photoW!!)} × ${SheetSize.formatSheetMm(photoH!!)} mm. " +
+                "Confirm the latest requirement with the concerned authority before printing.",
+            officialSourceName = "Custom size",
+            officialSourceUrl = "",
+        )
+    } else {
+        standard
+    }
+    val capacity = if ((customMode && !customValid) || (customPhotoMode && !customPhotoValid)) {
+        0
+    } else {
+        passportSheetCapacity(effectiveStandard, sheet)
+    }
 
     ConfigHeader("Passport photo sheet", onBack)
-    ConfigLabel("Country / photo standard")
-    PassportStandardPicker(
-        selected = standard,
-        query = query,
-        onQueryChange = { query = it },
-        onSelect = { standard = it },
-    )
-    PassportRequirementPreview(standard = standard)
+    ConfigLabel("Photo size")
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        FilterChip(
+            selected = !customPhotoMode,
+            onClick = { customPhotoMode = false },
+            label = { Text("Country preset") },
+        )
+        FilterChip(
+            selected = customPhotoMode,
+            onClick = { customPhotoMode = true },
+            label = { Text("Custom photo size") },
+        )
+    }
+    if (customPhotoMode) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            listOf("CM", "MM", "Inch", "PX").forEach { unit ->
+                FilterChip(
+                    selected = photoUnit == unit,
+                    onClick = { photoUnit = unit },
+                    label = { Text(unit) },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = customPhotoW,
+                onValueChange = { value ->
+                    if (value.length <= 7 && value.all { it.isDigit() || it == '.' || it == ',' }) customPhotoW = value
+                },
+                label = { Text("Width ($photoUnit)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = customPhotoH,
+                onValueChange = { value ->
+                    if (value.length <= 7 && value.all { it.isDigit() || it == '.' || it == ',' }) customPhotoH = value
+                },
+                label = { Text("Height ($photoUnit)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = customDpi,
+                onValueChange = { value ->
+                    if (value.length <= 4 && value.all { it.isDigit() }) customDpi = value
+                },
+                label = { Text("DPI (PX unit ke liye)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (customPhotoValid) {
+            ConfigHint(
+                "Custom photo: ${SheetSize.formatSheetMm(photoW!!)} × ${SheetSize.formatSheetMm(photoH!!)} mm — " +
+                    "jitne photo sheet par fit honge utne automatic ban jayenge.",
+            )
+        } else {
+            ConfigHint("Enter a valid custom photo size (10–200 mm). PX me size selected DPI par convert hoga.")
+        }
+    } else {
+        ConfigLabel("Country / photo standard")
+        PassportStandardPicker(
+            selected = standard,
+            query = query,
+            onQueryChange = { query = it },
+            onSelect = { standard = it },
+        )
+        PassportRequirementPreview(standard = standard)
+    }
 
     ConfigLabel("Sheet size")
     FlowRow(
@@ -314,6 +428,7 @@ private fun PassportSheetForm(
     }
     ConfigHint(
         when {
+            customPhotoMode && !customPhotoValid -> "Enter a valid custom photo size."
             customMode && !customValid -> "Enter a valid custom width and height in millimetres."
             capacity > 0 -> "Fits $capacity photos on one sheet (${sheet.displayName}). " +
                 "After creating, add one photo in the editor — all frames fill automatically; " +
@@ -323,7 +438,7 @@ private fun PassportSheetForm(
     )
     ConfigHint("Photo rules can change — confirm the latest requirement with the concerned authority.")
     Button(
-        onClick = { onCreate(standard, sheet) },
+        onClick = { onCreate(effectiveStandard, sheet) },
         enabled = capacity > 0,
         modifier = Modifier.fillMaxWidth(),
     ) {

@@ -48,6 +48,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -57,6 +60,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import android.content.Intent
 import androidx.core.content.FileProvider
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
@@ -437,6 +442,10 @@ private fun ModeOptionCard(
 
 @Composable
 private fun AgentStep(state: SetupUiState, viewModel: SetupViewModel) {
+    val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) viewModel.onPairingQrImage(uri)
+    }
+    var pairingCode by remember { mutableStateOf("") }
     StepHeader(
         title = "Shop PC agent",
         description = "Pair with the DocStudio agent on the shop computer for wired USB or shared printers, Office→PDF conversion and Received files.",
@@ -654,6 +663,43 @@ private fun AgentStep(state: SetupUiState, viewModel: SetupViewModel) {
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Text(
+                    text = "QR se connect karo (sabse easy)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "PC par agent chalao → browser me http://<PC-IP>:47820/editor kholo → Token daal kar \"Mobile pairing QR\" dikhao → us QR ki photo lekar yaha upload karo, ya neeche code paste karo. Camera permission nahi chahiye.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = pairingCode,
+                    onValueChange = { pairingCode = it },
+                    label = { Text("Pairing code paste karo") },
+                    placeholder = { Text("docstudio-agent://pair?host=…&token=…") },
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 3,
+                    enabled = !state.agentConnecting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { viewModel.connectFromPairingCode(pairingCode) },
+                        enabled = !state.agentConnecting && pairingCode.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Code se connect")
+                    }
+                    OutlinedButton(
+                        onClick = { qrPicker.launch("image/*") },
+                        enabled = !state.agentConnecting,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("QR photo choose karo")
+                    }
+                }
                 Text(
                     text = "Or connect manually",
                     style = MaterialTheme.typography.titleSmall,

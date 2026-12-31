@@ -34,7 +34,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.RGBLuminanceSource
 import java.io.File
+import java.net.URLDecoder
 import javax.inject.Inject
 
 enum class SetupStep { SHOP, CONNECTION, AGENT, DEFAULTS }
@@ -678,6 +685,98 @@ class SetupViewModel @Inject constructor(
         val file = File(dir, name)
         file.writeBytes(bytes)
         return file
+    }
+
+    // ---------------------------------------------------- QR pairing (simple connect)
+
+    /**
+     * Connects from a pairing code shown by the PC agent (PC editor →
+     * "Mobile pairing QR"). Accepts the full payload
+     * `docstudio-agent://pair?host=..&port=..&token=..&name=..` or a bare
+     * `host=..&port=..&token=..` query string. No camera permission needed.
+     */
+    fun connectFromPairingCode(code: String) {
+        val parsed = parsePairingCode(code)
+        if (parsed == null) {
+            _state.update {
+                it.copy(agentError = "Ye pairing code samajh nahi aaya. PC editor se QR ke neeche wala code copy karo.")
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                agentHost = parsed.host,
+                agentPort = parsed.port.toString(),
+                agentToken = parsed.token,
+                agentError = null,
+                agentNotice = null,
+            )
+        }
+        connectAgent()
+    }
+
+    /** Decodes a pairing QR from a gallery photo of the PC screen (no camera permission). */
+    fun onPairingQrImage(uri: Uri) {
+        viewModelScope.launch {
+            _state.update { it.copy(agentConnecting = true, agentError = null) }
+            try {
+                val text = withContext(Dispatchers.IO) { decodeQrFromImage(uri) }
+                _state.update { it.copy(agentConnecting = false) }
+                if (text.isNullOrBlank()) {
+                    _state.update {
+                        it.copy(agentError = "Photo se QR code nahi mila. PC screen ki saaf photo lekar dobara try karo.")
+                    }
+                } else {
+                    connectFromPairingCode(text)
+                }
+            } catch (cancellation: CancellationException) {
+                _state.update { it.copy(agentConnecting = false) }
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        agentConnecting = false,
+                        agentError = error.message ?: "QR photo padh nahi paye.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun decodeQrFromImage(uri: Uri): String? {
+        val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+        val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: return null
+        return try {
+            val width = bitmap.width
+            val height = bitmap.height
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val source = RGBLuminanceSource(width, height, pixels)
+            val reader = MultiFormatReader()
+            reader.decode(BinaryBitmap(HybridBinarizer(source)))?.text
+        } catch (_: Exception) {
+            null
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private data class PairingCode(val host: String, val port: Int, val token: String)
+
+    private fun parsePairingCode(code: String): PairingCode? {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return null
+        fun param(key: String): String? {
+            val match = Regex("""(?:^|[?&\s])$key=([^&\s]+)""").find(trimmed) ?: return null
+            return runCatching { URLDecoder.decode(match.groupValues[1], "UTF-8") }.getOrNull()
+        }
+        val host = param("host")?.trim().orEmpty()
+        val token = param("token")?.trim().orEmpty()
+        val port = param("port")?.trim()?.toIntOrNull() ?: AgentProtocol.DEFAULT_PORT
+        if (host.isBlank() || token.isBlank() || port !in 1..65535) return null
+        return PairingCode(host = host.substringBefore("://").substringBefore('/'), port = port, token = token)
     }
 
     // -------------------------------------------------------- step 4: defaults

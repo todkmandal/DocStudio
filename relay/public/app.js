@@ -21,6 +21,29 @@ export function parseIntakeLocation(locationLike) {
   return { shopId: match[1], code };
 }
 
+/** Shop branding shown on the intake page, carried in the QR link (?shop=&owner=&phone=&addr=&note=). */
+export function shopDisplayFromSearch(search) {
+  const params = new URLSearchParams(String(search ?? ""));
+  const clean = (value, max) => sanitizePdfText(value ?? "", max).trim();
+  const phone = clean(params.get("phone"), 24).replace(/[^0-9+ ]/g, "").trim();
+  return {
+    name: clean(params.get("shop") ?? params.get("name"), 80),
+    owner: clean(params.get("owner"), 80),
+    phone,
+    address: clean(params.get("addr") ?? params.get("address"), 160),
+    note: clean(params.get("note"), 200),
+  };
+}
+
+export function shopInitials(name) {
+  const clean = sanitizePdfText(name ?? "", 80).trim();
+  if (!clean) return "DS";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? "D";
+  const second = parts.length > 1 ? parts[1][0] : (parts[0][1] ?? "S");
+  return (first + second).toUpperCase();
+}
+
 export function clampCopies(value) {
   const parsed = Number.parseInt(value, 10);
   if (!Number.isFinite(parsed)) return 1;
@@ -144,6 +167,15 @@ function boot() {
   const $ = (id) => document.getElementById(id);
   const els = {
     shopName: $("shop-name"),
+    shopHero: $("shop-hero"),
+    shopInitials: $("shop-initials"),
+    shopHeroName: $("shop-hero-name"),
+    shopOwner: $("shop-owner"),
+    shopAddress: $("shop-address"),
+    shopPhoneLine: $("shop-phone-line"),
+    shopNote: $("shop-note"),
+    shopServices: $("shop-services"),
+    callShopBtn: $("call-shop-btn"),
     intakeError: $("intake-error"),
     intakeErrorText: $("intake-error-text"),
     intakeContent: $("intake-content"),
@@ -758,6 +790,39 @@ function boot() {
     } catch { /* ads must never break the intake flow */ }
   }
 
+  function applyShopBranding(config) {
+    const display = shopDisplayFromSearch(window.location.search);
+    const name = display.name || config?.shop?.name || "Send files to shop";
+    els.shopName.textContent = name;
+    if (!els.shopHero) return;
+    els.shopHero.hidden = false;
+    if (els.shopInitials) els.shopInitials.textContent = shopInitials(name);
+    if (els.shopHeroName) els.shopHeroName.textContent = name;
+    if (els.shopOwner) {
+      els.shopOwner.hidden = !display.owner;
+      els.shopOwner.textContent = display.owner ? `Proprietor: ${display.owner}` : "";
+    }
+    if (els.shopPhoneLine) {
+      els.shopPhoneLine.hidden = !display.phone;
+      els.shopPhoneLine.textContent = display.phone ? `☎ ${display.phone}` : "";
+    }
+    if (els.callShopBtn) {
+      const digits = display.phone.replace(/[^0-9+]/g, "");
+      els.callShopBtn.hidden = !digits;
+      els.callShopBtn.href = digits ? `tel:${digits}` : "#";
+    }
+    if (els.shopAddress) {
+      els.shopAddress.hidden = !display.address;
+      els.shopAddress.textContent = display.address ? `📍 ${display.address}` : "";
+    }
+    if (els.shopNote) {
+      els.shopNote.hidden = !display.note;
+      els.shopNote.textContent = display.note;
+    }
+    if (els.shopServices) els.shopServices.hidden = false;
+    document.title = `${name} · Send files`;
+  }
+
   async function start() {
     try {
       const response = await fetch(
@@ -774,7 +839,7 @@ function boot() {
       }
       const config = await response.json();
       state.config = config;
-      els.shopName.textContent = config.shop?.name || "Send files to shop";
+      applyShopBranding(config);
       const inboxMax = config.inbox?.maxBytes ?? config.limits?.maxBytes;
       els.limitsNote.textContent = `Photo or PDF up to ${formatBytes(inboxMax ?? 25 * 1024 * 1024)}. Files are deleted automatically within ${config.limits?.retentionHours ?? 24} hours.`;
       els.intakeContent.hidden = false;

@@ -110,9 +110,11 @@
       </div>
       <div id="passportOpts" class="row" hidden>
         <label>Photo size <select id="passportSizeSel">
-          <option value="35x45">35 × 45 mm (IN/UK)</option>
-          <option value="51x51">51 × 51 mm (US 2×2 inch)</option>
-          <option value="33x48">33 × 48 mm (EU/CN)</option>
+          <option value="35x45">35 × 45 mm (India/UK/EU)</option>
+          <option value="51x51">51 × 51 mm (US/Philippines 2×2 inch)</option>
+          <option value="50x70">50 × 70 mm (Canada)</option>
+          <option value="40x60">40 × 60 mm (Vietnam e-Visa)</option>
+          <option value="33x48">33 × 48 mm (China)</option>
         </select></label>
       </div>
       <div class="row">
@@ -148,6 +150,13 @@
         <label class="chk"><input id="duplexChk" type="checkbox"> Duplex</label>
       </div>
       <div class="row"><button id="printBtn" type="button" class="primary">Print now</button><span id="printStatus" class="muted"></span></div>
+    </section>
+
+    <section>
+      <h2>Mobile pairing QR</h2>
+      <div class="row"><button id="pairQrBtn" type="button">QR dikhao (mobile connect)</button></div>
+      <img id="pairQrImg" alt="Pairing QR" hidden style="width:220px;max-width:100%;background:#fff;padding:8px;border-radius:8px">
+      <p id="pairCodeText" class="hint">Mobile app me Shop setup → QR se connect karo: is QR ki photo upload karo ya neeche wala code paste karo.</p>
     </section>
 
     <section>

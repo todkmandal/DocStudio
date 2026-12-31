@@ -711,6 +711,20 @@ function init() {
   $('expQualityRange').addEventListener('input', function () { $('expQualityVal').textContent = this.value; });
   $('downloadBtn').addEventListener('click', doDownload);
   $('downloadOriginalBtn').addEventListener('click', doDownloadOriginal);
+  $('pairQrBtn').addEventListener('click', async function () {
+    try {
+      if (!getToken()) { setStatus('Pehle token daalo aur Connect karo.'); return; }
+      var info = await apiJson('/api/v1/pairing-code');
+      var resp = await fetch('/api/v1/pair-qr.png', { headers: authHeaders() });
+      if (!resp.ok) throw new Error('QR nahi mila (HTTP ' + resp.status + ')');
+      var blob = await resp.blob();
+      var img = $('pairQrImg');
+      img.src = URL.createObjectURL(blob);
+      img.hidden = false;
+      $('pairCodeText').textContent = info.payload;
+      setStatus('Mobile pairing QR ready hai — phone se photo lekar connect karo.');
+    } catch (e) { setStatus('Pairing QR fail: ' + e.message); }
+  });
   $('refreshPrintersBtn').addEventListener('click', function () { loadPrinters().catch(function (e) { $('printStatus').textContent = e.message; }); });
   $('refreshInboxBtn').addEventListener('click', function () { loadInbox().catch(function (e) { setStatus(e.message); }); });
   $('refreshJobsBtn').addEventListener('click', function () { loadJobs().catch(function (e) { setStatus(e.message); }); });

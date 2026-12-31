@@ -43,7 +43,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.Intent
+import androidx.core.content.FileProvider
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import java.io.File
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,6 +72,31 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val softwareBusy by viewModel.softwareBusy.collectAsStateWithLifecycle()
+    val softwareNotice by viewModel.softwareNotice.collectAsStateWithLifecycle()
+    val softwareError by viewModel.softwareError.collectAsStateWithLifecycle()
+    val shareFilePath by viewModel.shareFilePath.collectAsStateWithLifecycle()
+    val shareRequest by viewModel.shareRequest.collectAsStateWithLifecycle()
+    var copiedLink by remember { mutableStateOf(false) }
+    LaunchedEffect(shareRequest) {
+        if (shareRequest > 0 && shareFilePath != null) {
+            try {
+                val file = File(shareFilePath!!)
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, "DocStudio PC Agent — shop PC par chalao, phir app me pairing token daalo.")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Share PC agent"))
+            } catch (_: Exception) {
+                // Notice text neeche dikhta rahega.
+            }
+        }
+    }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var lastDialogVersion by remember { mutableStateOf<String?>(null) }
 
@@ -163,6 +197,99 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            SettingsSection(title = "PC agent software") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (uiState.agentPaired) {
+                        Text(
+                            text = buildString {
+                                append("Paired: ")
+                                append(uiState.agentName.ifBlank { uiState.agentHost })
+                                if (uiState.agentHost.isNotBlank()) {
+                                    append(" · ").append(uiState.agentHost)
+                                    if (uiState.agentPort > 0) append(":").append(uiState.agentPort)
+                                }
+                                if (uiState.agentHost.isNotBlank()) {
+                                    append("\nPC editor: http://").append(uiState.agentHost)
+                                    append(":").append(uiState.agentPort.takeIf { it > 0 } ?: 47820)
+                                    append("/editor (PC browser me kholo)")
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        Text(
+                            text = "PC agent paired nahi hai. Shop setup se PC par chal raha agent connect karo — uske baad Download/Share buttons yahi chalenge, aur PC software alag se khojne ki zarurat nahi padegi.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = viewModel::downloadAgentSoftware,
+                            enabled = uiState.agentPaired && !softwareBusy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download agent")
+                        }
+                        OutlinedButton(
+                            onClick = viewModel::shareAgentSoftware,
+                            enabled = uiState.agentPaired && !softwareBusy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share agent")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(PC_AGENT_DOWNLOAD_URL))
+                                copiedLink = true
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy download link")
+                        }
+                        OutlinedButton(
+                            onClick = { openDownload(uriHandler, PC_AGENT_DOWNLOAD_URL) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Open download link")
+                        }
+                    }
+                    if (copiedLink) {
+                        Text(
+                            text = "Download link copy ho gaya.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (softwareBusy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Agent file mil rahi hai…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    softwareNotice?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    softwareError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(
+                        text = "Download/Share se wahi exe milegi jo paired PC par chal rahi hai. Copy-link wala button GitHub Release se latest Windows agent deta hai.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             SettingsSection(title = "Print defaults") {

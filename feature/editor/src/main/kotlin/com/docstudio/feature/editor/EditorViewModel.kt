@@ -585,17 +585,19 @@ class EditorViewModel @Inject constructor(
                         proj.replaceLayer(pageIdx, current.id) { replacement }
                     }
                     if (replaced) {
-                        notify("Frame photo replaced with a separate photo.")
+                        notify("Frame photo replaced. Crop adjust karke frame me exact fit karo.")
+                        enterCropMode()
                     }
                     return@launch
                 }
 
                 val slots = page.templateSlots()
-                val anyFilled = slots.any { slot ->
-                    page.layers.any { it is ImageLayer && it.occupiesSlot(slot) }
+                val emptySlots = slots.filter { slot ->
+                    page.layers.none { it is ImageLayer && it.occupiesSlot(slot) }
                 }
-                if (slots.isNotEmpty() && !anyFilled) {
-                    // One-photo workflow: first imported photo fills every frame.
+                val anyFilled = slots.isNotEmpty() && emptySlots.size != slots.size
+                if (slots.isNotEmpty() && emptySlots.isNotEmpty() && !anyFilled && slots.size > 2) {
+                    // One-photo workflow (passport sheets): first imported photo fills every frame.
                     val assetName = stored.fileName.substringBeforeLast('.').take(24).ifBlank { "Photo" }
                     val base = ImageLayer(
                         name = assetName,
@@ -620,7 +622,40 @@ class EditorViewModel @Inject constructor(
                         proj.updatePage(pageIdx) { p -> p.copy(layers = p.layers + copies) }
                     }
                     if (inserted) {
-                        notify("Photo added to all ${copies.size} frames. Edit it once and every linked frame updates.")
+                        notify("Photo added to all ${copies.size} frames. Crop adjust karo — edits linked frames par sync honge.")
+                        enterCropMode()
+                    } else {
+                        _ui.update { it.copy(selectedLayerId = null) }
+                    }
+                } else if (slots.isNotEmpty() && emptySlots.isNotEmpty()) {
+                    // ID front/back sheets and refills after deleting a frame photo:
+                    // fit only into the first empty frame, then open crop so the
+                    // photo is adjusted to the frame before it settles.
+                    val slot = emptySlots.first()
+                    val assetName = stored.fileName.substringBeforeLast('.').take(24).ifBlank { "Photo" }
+                    val base = ImageLayer(
+                        name = assetName,
+                        transform = slot.transform,
+                        assetPath = stored.relativePath,
+                    )
+                    val placed = fitLayerInSlot(base, slot, aspect).copy(
+                        id = newDocumentId(),
+                        name = assetName.take(40),
+                    )
+                    _ui.update {
+                        it.copy(
+                            selectedLayerId = placed.id,
+                            mode = EditorMode.SELECT,
+                            panel = null,
+                            perspectiveDraft = null,
+                        )
+                    }
+                    val inserted = commit { proj ->
+                        proj.updatePage(pageIdx) { p -> p.copy(layers = p.layers + placed) }
+                    }
+                    if (inserted) {
+                        notify("Photo ${slot.label} frame me exact fit ho gayi. Ab crop adjust karo.")
+                        enterCropMode()
                     } else {
                         _ui.update { it.copy(selectedLayerId = null) }
                     }
@@ -1232,6 +1267,68 @@ class EditorViewModel @Inject constructor(
         )
     }
 
+    fun setSelectedShapeKind(kind: ShapeKind) {
+        updateSelectedLayer({ layer ->
+            if (layer is ShapeLayer) {
+                if (kind == ShapeKind.LINE) {
+                    layer.copy(
+                        shape = kind,
+                        strokeColorArgb = layer.strokeColorArgb ?: layer.fillColorArgb ?: 0xFF111111.toInt(),
+                        fillColorArgb = null,
+                        strokeWidthMm = if (layer.strokeWidthMm > 0.0) layer.strokeWidthMm else 0.8,
+                    )
+                } else {
+                    layer.copy(
+                        shape = kind,
+                        fillColorArgb = layer.fillColorArgb ?: layer.strokeColorArgb ?: 0xFFE5E7EB.toInt(),
+                    )
+                }
+            } else {
+                layer
+            }
+        }, transient = false)
+    }
+
+    fun setSelectedShapeStrokeColor(colorArgb: Int) {
+        updateSelectedLayer({ layer ->
+            if (layer is ShapeLayer) layer.copy(strokeColorArgb = colorArgb) else layer
+        }, transient = false)
+    }
+
+    fun updateSelectedShapeStrokeWidth(widthMm: Double) {
+        updateSelectedLayer(
+            { layer -> if (layer is ShapeLayer) layer.copy(strokeWidthMm = widthMm.coerceIn(0.0, 8.0)) else layer },
+            transient = true,
+        )
+    }
+
+    fun updateSelectedShapeCornerRadius(radiusMm: Double) {
+        updateSelectedLayer(
+            { layer -> if (layer is ShapeLayer) layer.copy(cornerRadiusMm = radiusMm.coerceIn(0.0, 30.0)) else layer },
+            transient = true,
+        )
+    }
+
+    /** Adds an emoji sticker as a large text layer centred on the page. */
+    fun addSticker(emoji: String) {
+        val page = _ui.value.page ?: return
+        val box = min(page.size.widthMm, page.size.heightMm) * 0.28
+        val layer = TextLayer(
+            name = "Sticker $emoji".take(24),
+            transform = LayerTransform(
+                xMm = (page.size.widthMm - box) / 2.0,
+                yMm = (page.size.heightMm - box) / 2.0,
+                widthMm = box,
+                heightMm = box,
+            ),
+            text = emoji,
+            fontSizePt = 72f,
+            alignment = TextAlignment.CENTER,
+        )
+        addLayerAndSelect(layer)
+        notify("Sticker add ho gaya — drag karke sahi jagah rakho.")
+    }
+
     fun updateSelectedOpacity(opacity: Float) {
         val clamped = opacity.coerceIn(0f, 1f)
         updateSelectedLayer({ layer -> layer.withCommon(opacity = clamped) }, transient = true)
@@ -1378,16 +1475,18 @@ class EditorViewModel @Inject constructor(
         viewModelScope.launch {
             val aspect = withContext(defaultDispatcher) { contentAspectOf(layer, projectId) }
             val pageIdx = _ui.value.pageIndex
-            commit { proj ->
+            val placed = fitLayerInSlot(layer, slot, aspect)
+            _ui.update { it.copy(selectedLayerId = placed.id) }
+            val done = commit { proj ->
                 proj.updatePage(pageIdx) { page ->
                     val remaining = page.layers.filterNot { candidate ->
                         candidate.id == layer.id || (candidate is ImageLayer && candidate.occupiesSlot(slot))
                     }
-                    val placed = fitLayerInSlot(layer, slot, aspect)
                     val rebuilt = page.copy(layers = remaining + placed)
                     if (autoSync) syncLinkedSlotLayers(rebuilt, placed.id, page.templateSlots()) else rebuilt
                 }
             }
+            if (done) enterCropMode()
         }
     }
 
@@ -1624,7 +1723,7 @@ class EditorViewModel @Inject constructor(
         const val PERSIST_DEBOUNCE_MS = 120L
         const val MAX_UNDO = 40
         const val SAMPLE_DECODE_DIM = 512
-        const val ASPECT_SAMPLE_DIM = 64
+        const val ASPECT_SAMPLE_DIM = 512
         const val QR_PNG_SIZE = 768
         const val DUPLICATE_OFFSET_MM = 4.0
         const val MIN_CUSTOM_PAGE_MM = 20.0
@@ -1632,15 +1731,34 @@ class EditorViewModel @Inject constructor(
     }
 }
 
-/** True when this image layer is placed on the given template frame (within 0.25 mm). */
+/**
+ * True when this image layer is placed on the given template frame. Exact fits
+ * match within 0.25 mm; a photo the user nudged or resized inside the frame
+ * still counts as the frame's photo when its centre stays in the frame and it
+ * overlaps at least half of the frame area (so Template frames controls stay
+ * available instead of vanishing after the first pinch or drag).
+ */
 internal fun ImageLayer.occupiesSlot(slot: PageSlot): Boolean {
     val a = transform
     val b = slot.transform
     val tolerance = 0.25
-    return abs(a.xMm - b.xMm) <= tolerance &&
+    if (abs(a.xMm - b.xMm) <= tolerance &&
         abs(a.yMm - b.yMm) <= tolerance &&
         abs(a.widthMm - b.widthMm) <= tolerance &&
         abs(a.heightMm - b.heightMm) <= tolerance
+    ) {
+        return true
+    }
+    if (a.widthMm <= 0.0 || a.heightMm <= 0.0 || b.widthMm <= 0.0 || b.heightMm <= 0.0) return false
+    val centerX = a.xMm + a.widthMm / 2.0
+    val centerY = a.yMm + a.heightMm / 2.0
+    val centerInside = centerX in (b.xMm - b.widthMm * 0.1)..(b.xMm + b.widthMm * 1.1) &&
+        centerY in (b.yMm - b.heightMm * 0.1)..(b.yMm + b.heightMm * 1.1)
+    if (!centerInside) return false
+    val overlapW = minOf(a.xMm + a.widthMm, b.xMm + b.widthMm) - maxOf(a.xMm, b.xMm)
+    val overlapH = minOf(a.yMm + a.heightMm, b.yMm + b.heightMm) - maxOf(a.yMm, b.yMm)
+    val overlapArea = maxOf(0.0, overlapW) * maxOf(0.0, overlapH)
+    return overlapArea >= b.widthMm * b.heightMm * 0.5
 }
 
 internal fun ImageLayer.occupiesAnySlot(slots: List<PageSlot>): Boolean = slots.any { occupiesSlot(it) }

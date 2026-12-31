@@ -262,6 +262,7 @@ func run(args []string) error {
 		Name:     cfg.Name,
 		Platform: runtime.GOOS,
 		Version:  version.Version,
+		Port:     cfg.Port,
 		Manager:  manager,
 		PrinterList: func(ctx context.Context) ([]printer.Info, error) {
 			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)

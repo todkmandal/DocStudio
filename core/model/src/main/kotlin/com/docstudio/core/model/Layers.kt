@@ -82,10 +82,17 @@ data class ImageAdjustments(
     val warmth: Float = 0f,
     val sharpness: Float = 0f,
     val grayscale: Boolean = false,
+    /** Green (+1) to magenta (-1) colour cast shift. */
+    val tint: Float = 0f,
+    /** Lifts blacks and softens contrast like faded film when positive. */
+    val fade: Float = 0f,
+    /** Boosts muted colours more than already-saturated ones. */
+    val vibrance: Float = 0f,
 ) {
     val isDefault: Boolean
         get() = brightness == 0f && contrast == 0f && saturation == 0f && exposure == 0f &&
-            warmth == 0f && sharpness == 0f && !grayscale
+            warmth == 0f && sharpness == 0f && !grayscale &&
+            tint == 0f && fade == 0f && vibrance == 0f
 }
 
 /** Normalised crop rectangle (0..1) within the (oriented) source image. */
@@ -125,7 +132,7 @@ enum class FontFamily(val label: String) {
 }
 
 @Serializable
-enum class ShapeKind { RECTANGLE, ELLIPSE, LINE }
+enum class ShapeKind { RECTANGLE, ELLIPSE, LINE, TRIANGLE, STAR, ROUNDED_RECTANGLE }
 
 /**
  * A single non-destructive layer on a page. Layers are stored bottom-to-top
@@ -194,10 +201,31 @@ data class TextLayer(
     val italic: Boolean = false,
     val alignment: TextAlignment = TextAlignment.START,
     val fontFamily: FontFamily = FontFamily.SANS,
+    val underline: Boolean = false,
+    val strikeThrough: Boolean = false,
+    /** Extra spacing between letters, in ems (0 = normal). */
+    val letterSpacing: Float = 0f,
+    /** Line height multiplier for multi-line text. */
+    val lineSpacing: Float = 1.15f,
+    /** Hollow outline drawn behind the filled glyphs when > 0. */
+    val outlineWidthMm: Double = 0.0,
+    val outlineColorArgb: Int = 0xFF000000.toInt(),
+    val shadowEnabled: Boolean = false,
+    val shadowColorArgb: Int = 0x66000000,
+    val shadowBlurMm: Double = 0.6,
+    val shadowOffsetMm: Double = 0.4,
+    /** Highlight/background box colour, or null for none. */
+    val backgroundColorArgb: Int? = null,
+    val backgroundPaddingMm: Double = 0.0,
 ) : Layer {
     init {
         require(opacity in 0f..1f) { "Opacity must be in 0..1" }
         require(fontSizePt > 0f) { "Font size must be positive" }
+        require(letterSpacing in -0.1f..1f) { "Letter spacing must be between -0.1 and 1 em" }
+        require(lineSpacing in 0.5f..3f) { "Line spacing must be between 0.5 and 3" }
+        require(outlineWidthMm >= 0.0) { "Outline width must not be negative" }
+        require(shadowBlurMm >= 0.0 && shadowOffsetMm >= 0.0) { "Shadow size must not be negative" }
+        require(backgroundPaddingMm >= 0.0) { "Background padding must not be negative" }
     }
 }
 
@@ -221,10 +249,13 @@ data class ShapeLayer(
      * shown to the user, e.g. "Front" or "Photo 1".
      */
     val slotLabel: String? = null,
+    /** Corner radius for RECTANGLE / ROUNDED_RECTANGLE shapes. */
+    val cornerRadiusMm: Double = 0.0,
 ) : Layer {
     init {
         require(opacity in 0f..1f) { "Opacity must be in 0..1" }
         require(strokeWidthMm >= 0.0) { "Stroke width must not be negative" }
+        require(cornerRadiusMm >= 0.0) { "Corner radius must not be negative" }
     }
 }
 

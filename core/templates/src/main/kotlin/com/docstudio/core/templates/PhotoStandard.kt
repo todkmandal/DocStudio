@@ -15,11 +15,11 @@ enum class PhotoStandard(
     val backgroundNote: String,
 ) {
     INDIA_PASSPORT(
-        displayName = "India Passport (2 × 2 in)",
+        displayName = "India Passport (35 × 45 mm)",
         shortName = "India Passport",
-        widthMm = 51.0,
-        heightMm = 51.0,
-        headNote = "Face 25–35 mm",
+        widthMm = 35.0,
+        heightMm = 45.0,
+        headNote = "Head 32–36 mm",
         backgroundNote = "plain white background",
     ),
     US(
