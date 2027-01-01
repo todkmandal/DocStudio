@@ -240,11 +240,25 @@ function renderImgList() {
   state.images.forEach(function (im) {
     var row = document.createElement('div');
     row.className = 'img-row' + (im.id === state.activeId ? ' active' : '');
-    row.innerHTML = '<img alt=""><span class="nm"></span><button type="button">✕</button>';
+    row.innerHTML = '<img alt=""><span class="nm"></span><button type="button" data-move="-1" title="Upar lao">↑</button><button type="button" data-move="1" title="Neeche bhejo">↓</button><button type="button" data-del="1">✕</button>';
     row.querySelector('img').src = im.url;
     row.querySelector('.nm').textContent = im.name;
     row.addEventListener('click', function () { state.activeId = im.id; renderImgList(); syncControls(); renderPreview(); });
-    row.querySelector('button').addEventListener('click', function (e) {
+    row.querySelectorAll('[data-move]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var idx = state.images.indexOf(im);
+        var target = idx + parseInt(btn.dataset.move, 10);
+        if (idx < 0 || target < 0 || target >= state.images.length) return;
+        snapshot();
+        var tmp = state.images[idx];
+        state.images[idx] = state.images[target];
+        state.images[target] = tmp;
+        renderImgList();
+        renderPreview();
+      });
+    });
+    row.querySelector('[data-del]').addEventListener('click', function (e) {
       e.stopPropagation(); snapshot();
       state.images = state.images.filter(function (x) { return x.id !== im.id; });
       if (state.activeId === im.id) state.activeId = state.images.length ? state.images[0].id : null;
@@ -269,9 +283,30 @@ function addImageBlob(blob, name, done) {
   img.src = url;
 }
 function openFiles(files) {
-  var list = Array.prototype.slice.call(files || []).filter(function (f) { return f.type.indexOf('image/') === 0; });
-  if (!list.length) { setStatus('Sirf image files (JPG/PNG/WebP/GIF) open hoti hain.'); return; }
-  list.forEach(function (f) { addImageBlob(f, f.name); });
+  var all = Array.prototype.slice.call(files || []);
+  var images = all.filter(function (f) { return f.type.indexOf('image/') === 0; });
+  var pdfs = all.filter(function (f) { return f.type === 'application/pdf' || /\.pdf$/i.test(f.name); });
+  if (!images.length && !pdfs.length) { setStatus('Sirf image ya PDF files open hoti hain.'); return; }
+  images.forEach(function (f) { addImageBlob(f, f.name); });
+  pdfs.forEach(function (f) { importPdfFile(f); });
+}
+async function importPdfFile(file) {
+  try {
+    setStatus('PDF pages bana raha hoon: ' + file.name);
+    var resp = await fetch('/api/v1/pdf-render', { method: 'POST', headers: authHeaders(), body: file });
+    var text = await resp.text();
+    var data = null;
+    try { data = JSON.parse(text); } catch (e) { data = null; }
+    if (!resp.ok) throw new Error((data && data.error) || ('HTTP ' + resp.status));
+    var pages = data.pages || [];
+    for (var i = 0; i < pages.length; i++) {
+      var pr = await fetch('/api/v1/pdf-render/' + data.id + '/' + pages[i].index + '.png', { headers: authHeaders() });
+      if (!pr.ok) throw new Error('page ' + (i + 1) + ' nahi mila');
+      var blob = await pr.blob();
+      addImageBlob(blob, file.name.replace(/\.pdf$/i, '') + ' p' + (i + 1));
+    }
+    setStatus('PDF ke ' + pages.length + ' pages merge ho gaye. Order upar-neeche buttons se badlo.');
+  } catch (e) { setStatus('PDF import fail: ' + e.message); }
 }
 
 /* ---------- pointer tools ---------- */

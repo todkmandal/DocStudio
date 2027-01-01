@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -61,10 +62,13 @@ fun DocStudioApp(viewModel: MainViewModel = hiltViewModel()) {
             !prefs.setupCompleted -> {
                 // One-time full-system setup on first launch. "Later" marks it
                 // seen so the wizard never blocks the app; it remains in Settings.
-                SetupScreen(
-                    onDone = {},
-                    onSkip = viewModel::markSetupComplete,
-                )
+                // imePadding keeps the focused text field above the keyboard.
+                Box(modifier = Modifier.fillMaxSize().imePadding()) {
+                    SetupScreen(
+                        onDone = {},
+                        onSkip = viewModel::markSetupComplete,
+                    )
+                }
             }
             else -> MainNavigation()
         }
@@ -161,6 +165,7 @@ private fun MainNavigation() {
             onBack = { navigator.goBack() },
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .padding(innerPadding),
         )
     }

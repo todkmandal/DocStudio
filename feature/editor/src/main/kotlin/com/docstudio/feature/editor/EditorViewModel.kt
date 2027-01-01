@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,6 +90,10 @@ data class EditorUiState(
     val mode: EditorMode = EditorMode.SELECT,
     val panel: EditorPanel? = null,
     val perspectiveDraft: PerspectiveQuad? = null,
+    /** Crop-mode pinch zoom (1 = whole page) and pan in millimetres. */
+    val cropZoom: Float = 1f,
+    val cropPanX: Float = 0f,
+    val cropPanY: Float = 0f,
     val undoCount: Int = 0,
     val redoCount: Int = 0,
     val isSaving: Boolean = false,
@@ -118,6 +123,8 @@ class EditorViewModel @Inject constructor(
     private val renderer: DocumentRenderer,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
     @ApplicationScope private val appScope: CoroutineScope,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+    private val settingsRepository: com.docstudio.core.datastore.SettingsRepository,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(EditorUiState())
@@ -519,6 +526,150 @@ class EditorViewModel @Inject constructor(
     /** Replaces the photo inside one template frame, leaving all other frames untouched. */
     fun replaceSlotPhotoFromUri(uri: Uri, layerId: String) {
         importImage(replaceLayerId = layerId) { pid -> assetStore.importFromUri(pid, uri) }
+    }
+
+    /**
+     * Imports a PDF (every page becomes an editable page right after the
+     * current one — merging) or an Office document (converted to PDF by the
+     * paired PC agent first). Pages can then be rearranged, duplicated,
+     * deleted or split on export from the Pages panel.
+     */
+    fun importDocumentFromUri(uri: Uri) {
+        val state = _ui.value
+        if (state.loadState != EditorLoadState.CONTENT || state.projectId.isBlank()) return
+        if (state.isBusy) return
+        _ui.update { it.copy(isBusy = true) }
+        viewModelScope.launch {
+            try {
+                val name = queryDisplayName(uri) ?: "document"
+                val bytes = withContext(defaultDispatcher) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } ?: throw IllegalStateException("File padh nahi paye.")
+                if (bytes.size > 50 * 1024 * 1024) {
+                    notify("File bahut badi hai (50 MB se kam bhejo).")
+                    return@launch
+                }
+                val ext = name.substringAfterLast('.', "").lowercase()
+                val isPdf = ext == "pdf" ||
+                    (bytes.size > 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte())
+                val pdfBytes: ByteArray? = if (isPdf) {
+                    bytes
+                } else {
+                    val agent = settingsRepository.agentSettings.first()
+                    if (!agent.isPaired) {
+                        notify("Doc file ko PDF me badalne ke liye pehle PC agent connect karo (Shop setup). PDF file seedha import ho jayegi.")
+                        null
+                    } else {
+                        val client = com.docstudio.core.agent.HttpAgentClient(
+                            com.docstudio.core.agent.AgentEndpoint(
+                                agent.host,
+                                agent.port.takeIf { it > 0 } ?: com.docstudio.core.agent.AgentProtocol.DEFAULT_PORT,
+                                agent.token,
+                            ),
+                        )
+                        client.convertOfficeToPdf(name, bytes).bytes
+                    }
+                }
+                if (pdfBytes != null) {
+                    val baseName = name.substringBeforeLast('.', "document")
+                    importPdfBytes(pdfBytes, baseName)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: OutOfMemoryError) {
+                notify("Ye document bahut bada hai. Chhoti file try karo.")
+            } catch (error: Exception) {
+                notify("Document import fail: ${error.message ?: "unknown error"}")
+            } finally {
+                _ui.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+
+    private suspend fun importPdfBytes(pdfBytes: ByteArray, baseName: String) {
+        val pid = _ui.value.projectId
+        if (pid.isBlank()) return
+        val pages = withContext(defaultDispatcher) { renderPdfPages(pdfBytes, pid, baseName) }
+        if (pages.isEmpty()) {
+            notify("PDF se koi page nahi mila.")
+            return
+        }
+        val current = project ?: return
+        val insertAt = (_ui.value.pageIndex + 1).coerceAtMost(current.pages.size)
+        val firstLayerId = (pages.first().layers.firstOrNull() as? ImageLayer)?.id
+        val inserted = commit { proj ->
+            val merged = proj.pages.toMutableList()
+            merged.addAll(insertAt.coerceAtMost(merged.size), pages)
+            proj.copy(pages = merged)
+        }
+        if (inserted) {
+            selectPage(insertAt)
+            firstLayerId?.let { id -> _ui.update { it.copy(selectedLayerId = id) } }
+            notify(
+                "${pages.size} page(s) merge ho gaye. Pages panel se order badlo, " +
+                    "duplicate/delete karo, aur Export me page range se split karo.",
+            )
+        }
+    }
+
+    private suspend fun renderPdfPages(pdfBytes: ByteArray, projectId: String, baseName: String): List<com.docstudio.core.model.Page> {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        val safeBase = baseName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(24).ifBlank { "document" }
+        val result = mutableListOf<com.docstudio.core.model.Page>()
+        com.tom_roush.pdfbox.pdmodel.PDDocument.load(java.io.ByteArrayInputStream(pdfBytes)).use { doc ->
+            val renderer = com.tom_roush.pdfbox.rendering.PDFRenderer(doc)
+            val count = minOf(doc.numberOfPages, 60)
+            for (index in 0 until count) {
+                val pageBox = doc.getPage(index).mediaBox
+                val rotation = doc.getPage(index).rotation
+                var widthMm = pageBox.width.toDouble() * 25.4 / 72.0
+                var heightMm = pageBox.height.toDouble() * 25.4 / 72.0
+                if (rotation % 180 != 0) {
+                    val swap = widthMm
+                    widthMm = heightMm
+                    heightMm = swap
+                }
+                widthMm = widthMm.coerceIn(20.0, 2000.0)
+                heightMm = heightMm.coerceIn(20.0, 2000.0)
+                val maxSide = maxOf(pageBox.width.toDouble(), pageBox.height.toDouble()).coerceAtLeast(1.0)
+                val scale = (2000.0 / maxSide).coerceIn(0.5, 2.1).toFloat()
+                val bitmap = renderer.renderImage(index, scale)
+                try {
+                    val out = java.io.ByteArrayOutputStream()
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                    val stored = assetStore.storeBytes(
+                        projectId,
+                        out.toByteArray(),
+                        "pdf-$safeBase-$index.jpg",
+                        "image/jpeg",
+                    )
+                    val layer = ImageLayer(
+                        name = "Page ${index + 1}",
+                        transform = LayerTransform(xMm = 0.0, yMm = 0.0, widthMm = widthMm, heightMm = heightMm),
+                        assetPath = stored.relativePath,
+                    )
+                    result += com.docstudio.core.model.Page(
+                        size = com.docstudio.core.model.PageSize(widthMm, heightMm),
+                        layers = listOf(layer),
+                    )
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+        return result
     }
 
     fun handleCameraResult(file: File, success: Boolean) {
@@ -974,6 +1125,20 @@ class EditorViewModel @Inject constructor(
 
     // Crop ---------------------------------------------------------------
 
+    /** Updates crop-mode pinch zoom/pan (preview only, not saved in the project). */
+    fun setCropView(zoom: Float, panXMm: Float, panYMm: Float) {
+        val page = _ui.value.page
+        val maxPanX = ((page?.size?.widthMm ?: 100.0) / 2.0).toFloat()
+        val maxPanY = ((page?.size?.heightMm ?: 100.0) / 2.0).toFloat()
+        _ui.update {
+            it.copy(
+                cropZoom = zoom.coerceIn(1f, 6f),
+                cropPanX = panXMm.coerceIn(-maxPanX, maxPanX),
+                cropPanY = panYMm.coerceIn(-maxPanY, maxPanY),
+            )
+        }
+    }
+
     fun enterCropMode() {
         val image = selectedImageLayer()
         if (image == null) {
@@ -981,7 +1146,9 @@ class EditorViewModel @Inject constructor(
             return
         }
         finishTransaction()
-        _ui.update { it.copy(mode = EditorMode.CROP, panel = null, perspectiveDraft = null) }
+        _ui.update {
+            it.copy(mode = EditorMode.CROP, panel = null, perspectiveDraft = null, cropZoom = 1f, cropPanX = 0f, cropPanY = 0f)
+        }
         project?.let { schedulePreview(it, EditorMode.CROP, image.id, _ui.value.pageIndex) }
     }
 
@@ -1263,6 +1430,17 @@ class EditorViewModel @Inject constructor(
     fun updateSelectedInkWidth(widthMm: Double) {
         updateSelectedLayer(
             { layer -> if (layer is InkLayer) layer.copy(strokeWidthMm = widthMm.coerceIn(0.2, 4.0)) else layer },
+            transient = true,
+        )
+    }
+
+    fun setImageSelection(selection: com.docstudio.core.model.ImageSelection?) {
+        updateSelectedImage({ it.copy(selection = selection) }, transient = false)
+    }
+
+    fun updateImageSelection(transform: (com.docstudio.core.model.ImageSelection) -> com.docstudio.core.model.ImageSelection) {
+        updateSelectedImage(
+            { layer -> layer.selection?.let { layer.copy(selection = transform(it)) } ?: layer },
             transient = true,
         )
     }

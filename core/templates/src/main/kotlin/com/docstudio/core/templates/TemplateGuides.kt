@@ -25,6 +25,7 @@ fun Page.withoutTemplateGuides(): Page = copy(layers = layers.filterNot { it.isT
 internal fun guideSlot(label: String, transform: LayerTransform): ShapeLayer = ShapeLayer(
     name = "$GUIDE_NAME_PREFIX" + "Slot · $label",
     locked = true,
+    guide = true,
     transform = transform,
     shape = ShapeKind.RECTANGLE,
     fillColorArgb = null,
@@ -46,6 +47,7 @@ internal fun guideText(
 ): TextLayer = TextLayer(
     name = "$GUIDE_NAME_PREFIX" + "Label · " + text.lineSequence().first().take(28),
     locked = true,
+    guide = true,
     transform = LayerTransform(xMm = xMm, yMm = yMm, widthMm = widthMm, heightMm = heightMm),
     text = text,
     fontSizePt = fontSizePt,

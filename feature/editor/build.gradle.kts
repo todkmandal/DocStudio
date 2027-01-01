@@ -24,8 +24,11 @@ dependencies {
     implementation(projects.core.files)
     implementation(projects.core.image)
     implementation(projects.core.model)
+    implementation(projects.core.agent)
+    implementation(projects.core.datastore)
     implementation(projects.core.print)
     implementation(projects.core.rendering)
+    implementation(libs.pdfbox.android)
     implementation(projects.core.templates)
 
     implementation(platform(libs.androidx.compose.bom))

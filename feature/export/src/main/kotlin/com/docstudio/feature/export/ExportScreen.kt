@@ -188,26 +188,31 @@ private fun ExportContent(
         Hint("300 DPI matches standard print quality. 600 DPI is sharper for very fine text and IDs.")
 
         // ------------------------------------------------------ target size
-        if (ui.format != ExportFormat.PDF) {
-            SectionTitle("Target file size")
-            OutlinedTextField(
-                value = ui.targetKbText,
-                onValueChange = viewModel::setTargetKbText,
-                enabled = !ui.isExporting,
-                singleLine = true,
-                label = { Text("Target size") },
-                placeholder = { Text("Leave empty for best quality") },
-                suffix = { Text("KB") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                supportingText = {
-                    Text("Quality and scale are tuned to land within ±10% of the target.")
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            SectionTitle("Target file size")
-            Hint("PDF keeps full quality at the selected DPI. Target size is available for JPG, PNG and WebP.")
+        SectionTitle("Target file size (exact size)")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("KB", "MB").forEach { unit ->
+                FilterChip(
+                    selected = ui.targetSizeUnit == unit,
+                    onClick = { viewModel.setTargetSizeUnit(unit) },
+                    enabled = !ui.isExporting,
+                    label = { Text(unit) },
+                )
+            }
         }
+        OutlinedTextField(
+            value = ui.targetKbText,
+            onValueChange = viewModel::setTargetKbText,
+            enabled = !ui.isExporting,
+            singleLine = true,
+            label = { Text("Target size") },
+            placeholder = { Text("Leave empty for best quality") },
+            suffix = { Text(ui.targetSizeUnit) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            supportingText = {
+                Text("Har format (PDF/JPG/PNG/WebP) ke liye exact size — quality/DPI auto-tune hoga ±10% ke andar. E.g. 200 KB ya 1.5 MB.")
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         // ----------------------------------------------------------- pages
         SectionTitle("Pages")
@@ -225,8 +230,28 @@ private fun ExportContent(
                     enabled = !ui.isExporting,
                     label = { Text("This page (${ui.currentPageIndex + 1})") },
                 )
+                FilterChip(
+                    selected = ui.selection == PageSelection.RANGE,
+                    onClick = { viewModel.setSelection(PageSelection.RANGE) },
+                    enabled = !ui.isExporting,
+                    label = { Text("Page range") },
+                )
             }
-            if (ui.format != ExportFormat.PDF && ui.selection == PageSelection.ALL) {
+            if (ui.selection == PageSelection.RANGE) {
+                OutlinedTextField(
+                    value = ui.pageRangeText,
+                    onValueChange = viewModel::setPageRangeText,
+                    enabled = !ui.isExporting,
+                    singleLine = true,
+                    label = { Text("Pages to export (split)") },
+                    placeholder = { Text("e.g. 1-3,5") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    supportingText = {
+                        Text("Sirf ye pages export honge — badi PDF ko hisson me split karne ke liye. PDF me ye ek alag file banegi.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else if (ui.format != ExportFormat.PDF && ui.selection == PageSelection.ALL) {
                 Hint("Raster formats create one file per page; PDF combines all selected pages into one file.")
             }
         } else {

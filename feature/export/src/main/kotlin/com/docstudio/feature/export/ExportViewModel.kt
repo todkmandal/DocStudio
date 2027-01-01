@@ -23,10 +23,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 enum class ExportLoadState { LOADING, CONTENT, ERROR }
 
-enum class PageSelection { ALL, CURRENT }
+enum class PageSelection { ALL, CURRENT, RANGE }
+
+/** Parses a 1-based page range like "1-3,5" into 0-based indices, or null when invalid. */
+fun parsePageRange(text: String, pageCount: Int): List<Int>? {
+    if (pageCount <= 0) return null
+    val result = mutableListOf<Int>()
+    for (rawPart in text.split(',')) {
+        val part = rawPart.trim()
+        if (part.isEmpty()) return null
+        val dash = part.indexOf('-')
+        if (dash >= 0) {
+            val start = part.substring(0, dash).trim().toIntOrNull() ?: return null
+            val end = part.substring(dash + 1).trim().toIntOrNull() ?: return null
+            if (start < 1 || end < start || end > pageCount) return null
+            for (page in start..end) {
+                val index = page - 1
+                if (index !in result) result += index
+            }
+        } else {
+            val page = part.toIntOrNull() ?: return null
+            if (page < 1 || page > pageCount) return null
+            val index = page - 1
+            if (index !in result) result += index
+        }
+    }
+    return result.ifEmpty { null }
+}
 
 data class ExportUiState(
     val loadState: ExportLoadState = ExportLoadState.LOADING,
@@ -36,6 +63,8 @@ data class ExportUiState(
     val format: ExportFormat = ExportFormat.PDF,
     val dpi: Int = ExportDefaults.DEFAULT_DPI,
     val targetKbText: String = "",
+    val targetSizeUnit: String = "KB",
+    val pageRangeText: String = "",
     val selection: PageSelection = PageSelection.ALL,
     val isExporting: Boolean = false,
     val isSaving: Boolean = false,
@@ -98,7 +127,15 @@ class ExportViewModel @Inject constructor(
     }
 
     fun setTargetKbText(raw: String) = updateOption {
-        it.copy(targetKbText = raw.filter { ch -> ch.isDigit() }.take(5))
+        it.copy(targetKbText = raw.filter { ch -> ch.isDigit() || ch == '.' }.take(8))
+    }
+
+    fun setTargetSizeUnit(unit: String) = updateOption {
+        it.copy(targetSizeUnit = if (unit == "MB") "MB" else "KB")
+    }
+
+    fun setPageRangeText(raw: String) = updateOption {
+        it.copy(pageRangeText = raw.filter { ch -> ch.isDigit() || ch == ',' || ch == '-' || ch == ' ' }.take(40))
     }
 
     fun setSelection(selection: PageSelection) = updateOption { it.copy(selection = selection) }
@@ -118,14 +155,25 @@ class ExportViewModel @Inject constructor(
         val state = _ui.value
         val currentProject = project ?: return
         if (state.isExporting || state.isSaving) return
-        val targetKb = if (state.format == ExportFormat.PDF) null else state.targetKbText.toIntOrNull()
-        if (state.format != ExportFormat.PDF && state.targetKbText.isNotBlank() && (targetKb == null || targetKb <= 0)) {
-            _ui.update { it.copy(errorMessage = "Enter a target size greater than 0 KB, or leave it empty.") }
+        val targetValue = state.targetKbText.trim().replace(',', '.').toDoubleOrNull()
+        val targetKb = targetValue?.let { value ->
+            (value * if (state.targetSizeUnit == "MB") 1024.0 else 1.0).roundToInt()
+        }
+        if (state.targetKbText.isNotBlank() && (targetKb == null || targetKb <= 0)) {
+            _ui.update { it.copy(errorMessage = "Enter a target size greater than 0 (KB ya MB), or leave it empty.") }
             return
         }
         val pageIndices = when (state.selection) {
             PageSelection.ALL -> null
             PageSelection.CURRENT -> listOf(state.currentPageIndex.coerceIn(0, currentProject.pages.lastIndex))
+            PageSelection.RANGE -> {
+                val parsed = parsePageRange(state.pageRangeText, currentProject.pages.size)
+                if (parsed == null) {
+                    _ui.update { it.copy(errorMessage = "Page range galat hai. E.g. 1-3,5 likho (pages 1 se ${currentProject.pages.size} tak).") }
+                    return
+                }
+                parsed
+            }
         }
         _ui.update {
             it.copy(

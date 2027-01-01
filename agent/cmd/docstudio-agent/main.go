@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -227,7 +228,7 @@ func run(args []string) error {
 
 	cache := newPrinterCache(backend)
 	info := func() discovery.Response {
-		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		cctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		return discovery.Response{
 			Service:      "docstudio-agent",
@@ -263,6 +264,7 @@ func run(args []string) error {
 		Platform: runtime.GOOS,
 		Version:  version.Version,
 		Port:     cfg.Port,
+		GhostscriptPath: cfg.Ghostscript,
 		Manager:  manager,
 		PrinterList: func(ctx context.Context) ([]printer.Info, error) {
 			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -334,7 +336,7 @@ func run(args []string) error {
 	}
 	logf("spool: %s (jobs are deleted automatically after 24h)", store.Dir())
 	go func() {
-		cctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		list, err := backend.List(cctx)
 		if err != nil {
@@ -409,6 +411,21 @@ func splitList(value string) []string {
 	return out
 }
 
+func lanScore(url string) int {
+	switch {
+	case strings.HasPrefix(url, "http://192.168."):
+		return 0
+	case strings.HasPrefix(url, "http://10."):
+		return 1
+	case strings.HasPrefix(url, "http://172."):
+		return 2
+	case strings.HasPrefix(url, "http://127."):
+		return 3
+	default:
+		return 4
+	}
+}
+
 func localURLs(port int) []string {
 	urls := make([]string, 0, 4)
 	addrs, err := net.InterfaceAddrs()
@@ -419,12 +436,14 @@ func localURLs(port int) []string {
 				continue
 			}
 			v4 := ipNet.IP.To4()
-			if v4 == nil {
+			if v4 == nil || v4.IsLinkLocalUnicast() {
+				// Skip 169.254.x.x link-local leftovers from disconnected/virtual adapters.
 				continue
 			}
 			urls = append(urls, fmt.Sprintf("http://%s:%d", v4.String(), port))
 		}
 	}
+	sort.Slice(urls, func(i, j int) bool { return lanScore(urls[i]) < lanScore(urls[j]) })
 	if len(urls) == 0 {
 		urls = append(urls, fmt.Sprintf("http://127.0.0.1:%d", port))
 	}

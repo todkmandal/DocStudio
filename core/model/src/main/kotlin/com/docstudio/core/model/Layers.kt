@@ -88,11 +88,80 @@ data class ImageAdjustments(
     val fade: Float = 0f,
     /** Boosts muted colours more than already-saturated ones. */
     val vibrance: Float = 0f,
+    /** Photoshop-style levels: input black/white points and gamma. */
+    val levelsInMin: Float = 0f,
+    val levelsInMax: Float = 1f,
+    val levelsGamma: Float = 1f,
+    /** Photoshop-style levels: output black/white points. */
+    val levelsOutMin: Float = 0f,
+    val levelsOutMax: Float = 1f,
+    /** Tone curves as (input, output) control points, master + per channel. */
+    val curveMaster: List<NormalizedPoint> = CurvePoints.IDENTITY,
+    val curveRed: List<NormalizedPoint> = CurvePoints.IDENTITY,
+    val curveGreen: List<NormalizedPoint> = CurvePoints.IDENTITY,
+    val curveBlue: List<NormalizedPoint> = CurvePoints.IDENTITY,
 ) {
+    init {
+        require(levelsInMin in 0f..1f && levelsInMax in 0f..1f && levelsInMax > levelsInMin) {
+            "Levels input points must be within 0..1 with max above min"
+        }
+        require(levelsGamma in 0.1f..5f) { "Levels gamma must be between 0.1 and 5" }
+        require(levelsOutMin in 0f..1f && levelsOutMax in 0f..1f && levelsOutMax >= levelsOutMin) {
+            "Levels output points must be within 0..1"
+        }
+    }
+
     val isDefault: Boolean
         get() = brightness == 0f && contrast == 0f && saturation == 0f && exposure == 0f &&
             warmth == 0f && sharpness == 0f && !grayscale &&
-            tint == 0f && fade == 0f && vibrance == 0f
+            tint == 0f && fade == 0f && vibrance == 0f &&
+            levelsInMin == 0f && levelsInMax == 1f && levelsGamma == 1f &&
+            levelsOutMin == 0f && levelsOutMax == 1f &&
+            curveMaster == CurvePoints.IDENTITY && curveRed == CurvePoints.IDENTITY &&
+            curveGreen == CurvePoints.IDENTITY && curveBlue == CurvePoints.IDENTITY
+
+    /** True when rendering needs the per-pixel pipeline (levels/curves LUTs). */
+    val hasPixelEffects: Boolean
+        get() = levelsInMin != 0f || levelsInMax != 1f || levelsGamma != 1f ||
+            levelsOutMin != 0f || levelsOutMax != 1f ||
+            curveMaster != CurvePoints.IDENTITY || curveRed != CurvePoints.IDENTITY ||
+            curveGreen != CurvePoints.IDENTITY || curveBlue != CurvePoints.IDENTITY
+}
+
+/** Identity tone curve: output equals input at every point. */
+object CurvePoints {
+    val IDENTITY: List<NormalizedPoint> = listOf(
+        NormalizedPoint(0f, 0f),
+        NormalizedPoint(0.25f, 0.25f),
+        NormalizedPoint(0.5f, 0.5f),
+        NormalizedPoint(0.75f, 0.75f),
+        NormalizedPoint(1f, 1f),
+    )
+}
+
+/**
+ * Area selection on an image (normalised to the cropped image): adjustments
+ * apply inside this region only, with a soft feathered edge. [invert]
+ * applies the effect everywhere except the selected area instead.
+ */
+@Serializable
+data class ImageSelection(
+    val left: Float = 0.2f,
+    val top: Float = 0.2f,
+    val right: Float = 0.8f,
+    val bottom: Float = 0.8f,
+    val ellipse: Boolean = false,
+    /** Feather width in normalised units (0 = hard edge). */
+    val feather: Float = 0.05f,
+    val invert: Boolean = false,
+) {
+    init {
+        require(left in 0f..1f && top in 0f..1f && right in 0f..1f && bottom in 0f..1f) {
+            "Selection values must be normalised to 0..1"
+        }
+        require(right > left && bottom > top) { "Selection rectangle must be non-empty" }
+        require(feather in 0f..0.5f) { "Selection feather must be between 0 and 0.5" }
+    }
 }
 
 /** Normalised crop rectangle (0..1) within the (oriented) source image. */
@@ -146,6 +215,11 @@ sealed interface Layer {
     val locked: Boolean
     val opacity: Float
     val transform: LayerTransform
+    /**
+     * Template helper layer (frame outline, label, hint). Guides are visible
+     * on screen while composing a sheet but are never printed or exported.
+     */
+    val guide: Boolean get() = false
 }
 
 /**
@@ -175,6 +249,8 @@ data class ImageLayer(
     val backgroundColorArgb: Int = 0xFFFFFFFF.toInt(),
     val backgroundTolerance: Float = 0.10f,
     val adjustments: ImageAdjustments = ImageAdjustments(),
+    /** Optional area selection: adjustments apply only inside (or inverted). */
+    val selection: ImageSelection? = null,
 ) : Layer {
     init {
         require(opacity in 0f..1f) { "Opacity must be in 0..1" }
@@ -217,6 +293,7 @@ data class TextLayer(
     /** Highlight/background box colour, or null for none. */
     val backgroundColorArgb: Int? = null,
     val backgroundPaddingMm: Double = 0.0,
+    override val guide: Boolean = false,
 ) : Layer {
     init {
         require(opacity in 0f..1f) { "Opacity must be in 0..1" }
@@ -251,6 +328,7 @@ data class ShapeLayer(
     val slotLabel: String? = null,
     /** Corner radius for RECTANGLE / ROUNDED_RECTANGLE shapes. */
     val cornerRadiusMm: Double = 0.0,
+    override val guide: Boolean = false,
 ) : Layer {
     init {
         require(opacity in 0f..1f) { "Opacity must be in 0..1" }

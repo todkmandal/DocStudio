@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
@@ -165,6 +167,29 @@ fun EditorScreen(
         pendingCapture = null
         if (file != null) viewModel.handleCameraResult(file, success)
     }
+    val documentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importDocumentFromUri(uri)
+    }
+    val launchDocument: () -> Unit = {
+        try {
+            documentLauncher.launch(
+                arrayOf(
+                    "application/pdf",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "application/vnd.ms-powerpoint",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "application/vnd.oasis.opendocument.text",
+                    "application/vnd.oasis.opendocument.spreadsheet",
+                    "application/vnd.oasis.opendocument.presentation",
+                ),
+            )
+        } catch (_: Exception) {
+            viewModel.showMessage("No document picker is available on this device.")
+        }
+    }
 
     val launchGallery: () -> Unit = {
         try {
@@ -287,6 +312,7 @@ fun EditorScreen(
                             onAddShape = { shapeDialog = true },
                             onAddQr = { qrDialog = true },
                             onStartDraw = startDraw,
+                            onDocument = launchDocument,
                         )
                     }
                 } else {
@@ -414,6 +440,7 @@ private fun EditorPanelHost(
     onAddShape: () -> Unit,
     onAddQr: () -> Unit,
     onStartDraw: () -> Unit,
+    onDocument: () -> Unit = {},
 ) {
     when (panel) {
         EditorPanel.ADD -> AddPanel(
@@ -425,6 +452,7 @@ private fun EditorPanelHost(
             onQr = onAddQr,
             onDraw = onStartDraw,
             onSticker = viewModel::addSticker,
+            onDocument = onDocument,
         )
 
         EditorPanel.ADJUST -> AdjustPanel(
@@ -564,16 +592,22 @@ private class PageViewport(
     }
 }
 
-private fun pageViewport(container: IntSize, page: Page): PageViewport {
+private fun pageViewport(
+    container: IntSize,
+    page: Page,
+    zoom: Float = 1f,
+    panXmm: Float = 0f,
+    panYmm: Float = 0f,
+): PageViewport {
     val cw = container.width.toFloat()
     val ch = container.height.toFloat()
     val wMm = page.size.widthMm.toFloat()
     val hMm = page.size.heightMm.toFloat()
-    val scale = min(cw / wMm, ch / hMm)
+    val scale = min(cw / wMm, ch / hMm) * zoom.coerceAtLeast(1f)
     val w = wMm * scale
     val h = hMm * scale
-    val left = (cw - w) / 2f
-    val top = (ch - h) / 2f
+    val left = (cw - w) / 2f + panXmm * scale
+    val top = (ch - h) / 2f + panYmm * scale
     return PageViewport(Rect(left, top, left + w, top + h), scale, page)
 }
 
@@ -699,48 +733,65 @@ private fun Modifier.selectModeGestures(viewModel: EditorViewModel): Modifier =
     }
 
 private fun Modifier.cropModeGestures(viewModel: EditorViewModel): Modifier =
-    this.pointerInput(Unit) {
-        var handle = -1
-        detectDragGestures(
-            onDragStart = { offset ->
-                handle = -1
+    this
+        .pointerInput(Unit) {
+            // Two-finger pinch zooms (and pans) the crop preview so even small
+            // photos can be trimmed accurately.
+            detectTransformGestures { _, pan, zoomChange, _ ->
                 val state = viewModel.ui.value
-                val layer = state.selectedLayer as? ImageLayer
-                val page = state.page
-                if (state.mode == EditorMode.CROP && layer != null && page != null) {
-                    val vp = pageViewport(size, page)
-                    handle = nearestHandleIndex(
-                        corners = cropCornerFractions(layer.crop),
-                        transform = layer.transform,
-                        viewport = vp,
-                        touch = offset,
-                        maxDistancePx = 32.dp.toPx(),
-                    )
-                }
-            },
-            onDrag = { change, _ ->
-                val active = handle
-                if (active < 0) return@detectDragGestures
-                change.consume()
-                val state = viewModel.ui.value
-                val layer = state.selectedLayer as? ImageLayer ?: return@detectDragGestures
-                val page = state.page ?: return@detectDragGestures
-                val vp = pageViewport(size, page)
-                val point = vp.pxToPage(change.position)
-                val (fx, fy) = layer.transform.pageToLocal(point.xMm, point.yMm)
-                viewModel.updateCrop(
-                    adjustCrop(
-                        crop = layer.crop,
-                        handle = active,
-                        fx = fx.toFloat().coerceIn(0f, 1f),
-                        fy = fy.toFloat().coerceIn(0f, 1f),
-                    ),
+                if (state.mode != EditorMode.CROP) return@detectTransformGestures
+                val page = state.page ?: return@detectTransformGestures
+                val newZoom = (state.cropZoom * zoomChange).coerceIn(1f, 6f)
+                val vp = pageViewport(size, page, newZoom, state.cropPanX, state.cropPanY)
+                viewModel.setCropView(
+                    newZoom,
+                    state.cropPanX + pan.x / vp.pxPerMm,
+                    state.cropPanY + pan.y / vp.pxPerMm,
                 )
-            },
-            onDragEnd = { handle = -1 },
-            onDragCancel = { handle = -1 },
-        )
-    }
+            }
+        }
+        .pointerInput(Unit) {
+            var handle = -1
+            detectDragGestures(
+                onDragStart = { offset ->
+                    handle = -1
+                    val state = viewModel.ui.value
+                    val layer = state.selectedLayer as? ImageLayer
+                    val page = state.page
+                    if (state.mode == EditorMode.CROP && layer != null && page != null) {
+                        val vp = pageViewport(size, page, state.cropZoom, state.cropPanX, state.cropPanY)
+                        handle = nearestHandleIndex(
+                            corners = cropCornerFractions(layer.crop),
+                            transform = layer.transform,
+                            viewport = vp,
+                            touch = offset,
+                            maxDistancePx = 44.dp.toPx(),
+                        )
+                    }
+                },
+                onDrag = { change, _ ->
+                    val active = handle
+                    if (active < 0) return@detectDragGestures
+                    change.consume()
+                    val state = viewModel.ui.value
+                    val layer = state.selectedLayer as? ImageLayer ?: return@detectDragGestures
+                    val page = state.page ?: return@detectDragGestures
+                    val vp = pageViewport(size, page, state.cropZoom, state.cropPanX, state.cropPanY)
+                    val point = vp.pxToPage(change.position)
+                    val (fx, fy) = layer.transform.pageToLocal(point.xMm, point.yMm)
+                    viewModel.updateCrop(
+                        adjustCrop(
+                            crop = layer.crop,
+                            handle = active,
+                            fx = fx.toFloat().coerceIn(0f, 1f),
+                            fy = fy.toFloat().coerceIn(0f, 1f),
+                        ),
+                    )
+                },
+                onDragEnd = { handle = -1 },
+                onDragCancel = { handle = -1 },
+            )
+        }
 
 private fun Modifier.perspectiveModeGestures(viewModel: EditorViewModel): Modifier =
     this.pointerInput(Unit) {
@@ -850,7 +901,13 @@ private fun EditorCanvas(
                 .fillMaxSize()
                 .then(gestureModifier),
         ) {
-            val vp = pageViewport(IntSize(size.width.roundToInt(), size.height.roundToInt()), page)
+            val vp = pageViewport(
+                IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                page,
+                zoom = if (ui.mode == EditorMode.CROP) ui.cropZoom else 1f,
+                panXmm = if (ui.mode == EditorMode.CROP) ui.cropPanX else 0f,
+                panYmm = if (ui.mode == EditorMode.CROP) ui.cropPanY else 0f,
+            )
             val pr = vp.rect
             // Soft shadow under the sheet of paper.
             drawRect(
@@ -1038,7 +1095,7 @@ private fun EditorCanvas(
 
         // Mode hint.
         val hint = when (ui.mode) {
-            EditorMode.CROP -> "Drag a corner handle to trim · Apply to keep"
+            EditorMode.CROP -> "Pinch karke zoom karo, corner drag karke trim karo · Apply to keep"
             EditorMode.PERSPECTIVE -> "Drag the 4 corners onto the document edges"
             EditorMode.DRAW -> "Draw with your finger, then tap Done"
             EditorMode.SELECT -> if (ui.selectedLayerId == null) "Tap a layer to select · drag to move" else null

@@ -61,9 +61,6 @@ class DocumentExporter @Inject constructor(
         }
         request.targetKb?.let { target ->
             if (target <= 0) throw ExportException("Target size must be a positive number of KB")
-            if (request.format == ExportFormat.PDF) {
-                throw ExportException("Target size is available for JPG, PNG and WebP exports")
-            }
         }
         val pageIndices = (request.pageIndices ?: project.pages.indices.toList())
             .distinct()
@@ -92,27 +89,83 @@ class DocumentExporter @Inject constructor(
         baseName: String,
     ): ExportedFile {
         val file = uniqueFile(exportsDir, baseName, ExportFormat.PDF.extension)
-        pdfWriter.write(
-            project = project,
-            pageIndices = pageIndices,
-            dpi = request.dpi,
-            jpegQuality = request.quality,
-            outputFile = file,
-            renderPage = { page, onTile ->
-                renderer.renderTilesSync(project.id, page, request.dpi) { spec, tile -> onTile(spec, tile) }
-            },
-        )
+        val targetKb = request.targetKb?.takeIf { it > 0 }
+        var chosenDpi = request.dpi
+        var withinTolerance: Boolean? = null
+        if (targetKb == null) {
+            pdfWriter.write(
+                project = project,
+                pageIndices = pageIndices,
+                dpi = request.dpi,
+                jpegQuality = request.quality,
+                outputFile = file,
+                renderPage = { page, onTile ->
+                    renderer.renderTilesSync(project.id, page, request.dpi) { spec, tile -> onTile(spec, tile) }
+                },
+            )
+        } else {
+            // Exact-size PDF: retry with lower/higher quality and DPI until the
+            // file lands within ±10% of the target (closest attempt wins).
+            val targetBytes = targetKb.toLong() * 1024L
+            val toleranceBytes = maxOf(targetBytes / 10, 4096L)
+            var dpi = request.dpi
+            var quality = request.quality.coerceIn(40, 100)
+            var bestFile: File? = null
+            var bestDiff = Long.MAX_VALUE
+            var bestWithin = false
+            val attempts = mutableListOf<File>()
+            for (attempt in 0 until 4) {
+                val tmp = File(exportsDir, "$baseName-attempt$attempt.pdf")
+                attempts += tmp
+                val attemptDpi = dpi
+                val attemptQuality = quality
+                pdfWriter.write(
+                    project = project,
+                    pageIndices = pageIndices,
+                    dpi = attemptDpi,
+                    jpegQuality = attemptQuality,
+                    outputFile = tmp,
+                    renderPage = { page, onTile ->
+                        renderer.renderTilesSync(project.id, page, attemptDpi) { spec, tile -> onTile(spec, tile) }
+                    },
+                )
+                val size = tmp.length()
+                val diff = kotlin.math.abs(size - targetBytes)
+                val within = diff <= toleranceBytes
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    bestFile = tmp
+                    bestWithin = within
+                    chosenDpi = attemptDpi
+                }
+                if (within) break
+                if (size > targetBytes) {
+                    if (quality > 50) quality = (quality * 0.72).toInt().coerceAtLeast(35)
+                    else dpi = (dpi * 0.8).toInt().coerceAtLeast(72)
+                } else {
+                    if (quality < 95) quality = (quality * 1.25).toInt().coerceAtMost(98)
+                    else dpi = (dpi * 1.2).toInt().coerceAtMost(MAX_DPI)
+                }
+            }
+            val winner = bestFile ?: throw ExportException("PDF export failed")
+            winner.copyTo(file, overwrite = true)
+            attempts.forEach { it.delete() }
+            withinTolerance = bestWithin
+        }
         val firstPage = project.pages[pageIndices.first()]
-        val firstSize = RenderMath.outputSizeFor(firstPage.size, request.dpi)
+        val firstSize = RenderMath.outputSizeFor(firstPage.size, chosenDpi)
         val pagesLabel = if (pageIndices.size == 1) "1 page" else "${pageIndices.size} pages"
+        val targetLabel = targetKb?.let { " · target $it KB" } ?: ""
         return ExportedFile(
             file = file,
-            label = "PDF · $pagesLabel · ${request.dpi} DPI",
+            label = "PDF · $pagesLabel · $chosenDpi DPI$targetLabel",
             mimeType = ExportFormat.PDF.mimeType,
             widthPx = firstSize.width,
             heightPx = firstSize.height,
             pageCount = pageIndices.size,
             sizeBytes = file.length(),
+            targetKb = targetKb,
+            targetWithinTolerance = withinTolerance,
         )
     }
 

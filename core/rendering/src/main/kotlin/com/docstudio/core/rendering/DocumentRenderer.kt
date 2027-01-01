@@ -127,7 +127,7 @@ class DocumentRenderer @Inject constructor(
             try {
                 val canvas = Canvas(tile)
                 canvas.translate(-spec.x.toFloat(), -spec.y.toFloat())
-                drawPageContent(canvas, page, projectId, pxPerMm)
+                drawPageContent(canvas, page, projectId, pxPerMm, includeGuides = false)
                 onTile(spec, tile)
             } finally {
                 tile.recycle()
@@ -140,7 +140,13 @@ class DocumentRenderer @Inject constructor(
         synchronized(cache) { cache.evictAll() }
     }
 
-    private fun drawPageContent(canvas: Canvas, page: Page, projectId: String, pxPerMm: Double) {
+    private fun drawPageContent(
+        canvas: Canvas,
+        page: Page,
+        projectId: String,
+        pxPerMm: Double,
+        includeGuides: Boolean = true,
+    ) {
         val widthPx = (page.size.widthMm * pxPerMm).toFloat()
         val heightPx = (page.size.heightMm * pxPerMm).toFloat()
         canvas.save()
@@ -148,6 +154,9 @@ class DocumentRenderer @Inject constructor(
         canvas.drawColor(page.backgroundColorArgb)
         for (layer in page.layers) {
             if (!layer.visible) continue
+            // Template guide texts/frames show on screen but never print/export.
+            // The name check also covers projects saved before the guide flag existed.
+            if (!includeGuides && (layer.guide || layer.name.startsWith("Guide · "))) continue
             drawLayer(canvas, layer, projectId, pxPerMm)
         }
         canvas.restore()
@@ -187,8 +196,12 @@ class DocumentRenderer @Inject constructor(
         val bitmap = processedBitmap(layer, projectId, targetWidth, targetHeight, pxPerMm) ?: return
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
-            ImageProcessor.buildColorMatrix(layer.adjustments)?.let { matrix ->
-                colorFilter = ColorMatrixColorFilter(matrix)
+            // Levels/curves/selection are baked per-pixel in ImageProcessor;
+            // applying the matrix here too would double-apply the effect.
+            if (!ImageProcessor.usesPixelPipeline(layer)) {
+                ImageProcessor.buildColorMatrix(layer.adjustments)?.let { matrix ->
+                    colorFilter = ColorMatrixColorFilter(matrix)
+                }
             }
         }
         canvas.drawBitmap(bitmap, null, bounds, paint)

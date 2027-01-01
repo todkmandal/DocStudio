@@ -1,6 +1,9 @@
 package com.docstudio.feature.editor
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -68,14 +72,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.docstudio.core.model.CurvePoints
+import com.docstudio.core.model.ImageAdjustments
 import com.docstudio.core.model.ImageLayer
+import com.docstudio.core.model.ImageSelection
+import com.docstudio.core.model.NormalizedPoint
 import com.docstudio.core.model.InkLayer
 import com.docstudio.core.model.Layer
 import com.docstudio.core.model.PageSize
@@ -327,6 +339,7 @@ fun AddPanel(
     onQr: () -> Unit,
     onDraw: () -> Unit,
     onSticker: (String) -> Unit = {},
+    onDocument: () -> Unit = {},
 ) {
     EditorSheet {
         SheetHeader(Icons.Rounded.Add, "Add to page", onDone = onDismiss)
@@ -341,6 +354,10 @@ fun AddPanel(
         AddOption(Icons.Rounded.TextFields, "Text", "Headings, paragraphs, labels") {
             onDismiss()
             onText()
+        }
+        AddOption(Icons.Rounded.Description, "PDF / document", "PDF pages merge karo, doc PC agent se convert hoga") {
+            onDismiss()
+            onDocument()
         }
         AddOption(Icons.Rounded.Category, "Shape", "Rectangle, ellipse or line") {
             onDismiss()
@@ -524,6 +541,152 @@ private fun TemplateSlotsSection(
 }
 
 @Composable
+private fun CurveEditorDialog(
+    adj: ImageAdjustments,
+    onDismiss: () -> Unit,
+    onApply: (
+        List<NormalizedPoint>,
+        List<NormalizedPoint>,
+        List<NormalizedPoint>,
+        List<NormalizedPoint>,
+    ) -> Unit,
+) {
+    var channel by remember { mutableStateOf(0) }
+    var master by remember { mutableStateOf(adj.curveMaster) }
+    var red by remember { mutableStateOf(adj.curveRed) }
+    var green by remember { mutableStateOf(adj.curveGreen) }
+    var blue by remember { mutableStateOf(adj.curveBlue) }
+    fun currentPoints(): List<NormalizedPoint> = when (channel) {
+        1 -> red
+        2 -> green
+        3 -> blue
+        else -> master
+    }
+    fun setPoints(points: List<NormalizedPoint>) {
+        when (channel) {
+            1 -> red = points
+            2 -> green = points
+            3 -> blue = points
+            else -> master = points
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tone curves") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Master", "Red", "Green", "Blue").forEachIndexed { index, label ->
+                        FilterChip(
+                            selected = channel == index,
+                            onClick = { channel = index },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Text(
+                    text = "Graph par tap karke naya point banao, point ko drag karke curve badlo. Upar = zyada brightness.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp)
+                        .pointerInput(channel) {
+                            detectTapGestures { offset ->
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                if (w <= 0f || h <= 0f) return@detectTapGestures
+                                val point = NormalizedPoint(
+                                    x = (offset.x / w).coerceIn(0f, 1f),
+                                    y = (1f - offset.y / h).coerceIn(0f, 1f),
+                                )
+                                val cur = currentPoints()
+                                if (cur.none { kotlin.math.hypot(it.x - point.x, it.y - point.y) < 0.06f }) {
+                                    setPoints((cur + point).sortedBy { it.x })
+                                }
+                            }
+                        }
+                        .pointerInput(channel) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                if (w <= 0f || h <= 0f) return@detectDragGestures
+                                val point = NormalizedPoint(
+                                    x = (change.position.x / w).coerceIn(0f, 1f),
+                                    y = (1f - change.position.y / h).coerceIn(0f, 1f),
+                                )
+                                val cur = currentPoints()
+                                var best = -1
+                                var bestDist = Float.MAX_VALUE
+                                cur.forEachIndexed { index, existing ->
+                                    val dist = kotlin.math.hypot(existing.x - point.x, existing.y - point.y)
+                                    if (dist < bestDist) {
+                                        bestDist = dist
+                                        best = index
+                                    }
+                                }
+                                if (best >= 0 && bestDist < 0.18f) {
+                                    val moved = if (best == 0 || best == cur.lastIndex) {
+                                        NormalizedPoint(cur[best].x, point.y)
+                                    } else {
+                                        point
+                                    }
+                                    setPoints(
+                                        cur.mapIndexed { index, existing ->
+                                            if (index == best) moved else existing
+                                        }.sortedBy { it.x },
+                                    )
+                                }
+                            }
+                        },
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    drawRect(Color(0xFF111827))
+                    for (i in 1..3) {
+                        drawLine(Color(0xFF374151), Offset(w * i / 4f, 0f), Offset(w * i / 4f, h), 1f)
+                        drawLine(Color(0xFF374151), Offset(0f, h * i / 4f), Offset(w, h * i / 4f), 1f)
+                    }
+                    drawLine(Color(0xFF6B7280), Offset(0f, h), Offset(w, 0f), 1.5f)
+                    fun drawCurve(points: List<NormalizedPoint>, color: Color) {
+                        val path = Path()
+                        points.sortedBy { it.x }.forEachIndexed { index, p ->
+                            val px = p.x * w
+                            val py = (1f - p.y) * h
+                            if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                        }
+                        drawPath(path, color, style = Stroke(width = 3f))
+                    }
+                    drawCurve(master, Color.White)
+                    drawCurve(red, Color(0xFFF87171))
+                    drawCurve(green, Color(0xFF4ADE80))
+                    drawCurve(blue, Color(0xFF60A5FA))
+                    currentPoints().forEach { p ->
+                        val center = Offset(p.x * w, (1f - p.y) * h)
+                        drawCircle(Color.White, radius = 9f, center = center)
+                        drawCircle(Color(0xFF111827), radius = 9f, center = center, style = Stroke(width = 2f))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { setPoints(CurvePoints.IDENTITY) }) {
+                        Text("Reset this curve")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(master, red, green, blue) }) { Text("Apply curves") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
 private fun ImageAdjustSection(
     layer: ImageLayer,
     viewModel: EditorViewModel,
@@ -570,6 +733,89 @@ private fun ImageAdjustSection(
         { v -> viewModel.updateAdjustments { it.copy(fade = v) } }, viewModel::commitEdit)
     LabeledSlider("Vibrance", adj.vibrance, -1f..1f, signedPercent(adj.vibrance),
         { v -> viewModel.updateAdjustments { it.copy(vibrance = v) } }, viewModel::commitEdit)
+    SectionLabel("Levels")
+    LabeledSlider("Input black", adj.levelsInMin, 0f..0.45f, "${(adj.levelsInMin * 100).roundToInt()}%",
+        { v -> viewModel.updateAdjustments { it.copy(levelsInMin = v.coerceAtMost(it.levelsInMax - 0.05f)) } }, viewModel::commitEdit)
+    LabeledSlider("Input white", adj.levelsInMax, 0.55f..1f, "${(adj.levelsInMax * 100).roundToInt()}%",
+        { v -> viewModel.updateAdjustments { it.copy(levelsInMax = v.coerceAtLeast(it.levelsInMin + 0.05f)) } }, viewModel::commitEdit)
+    LabeledSlider("Gamma (midtones)", adj.levelsGamma, 0.2f..3f, String.format(java.util.Locale.US, "%.2f", adj.levelsGamma),
+        { v -> viewModel.updateAdjustments { it.copy(levelsGamma = v) } }, viewModel::commitEdit)
+    LabeledSlider("Output black", adj.levelsOutMin, 0f..0.45f, "${(adj.levelsOutMin * 100).roundToInt()}%",
+        { v -> viewModel.updateAdjustments { it.copy(levelsOutMin = v.coerceAtMost(it.levelsOutMax)) } }, viewModel::commitEdit)
+    LabeledSlider("Output white", adj.levelsOutMax, 0.55f..1f, "${(adj.levelsOutMax * 100).roundToInt()}%",
+        { v -> viewModel.updateAdjustments { it.copy(levelsOutMax = v.coerceAtLeast(it.levelsOutMin)) } }, viewModel::commitEdit)
+    var showCurve by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { showCurve = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("Tone curves (RGB)")
+    }
+    if (showCurve) {
+        CurveEditorDialog(
+            adj = adj,
+            onDismiss = { showCurve = false },
+            onApply = { m, r, g, b ->
+                viewModel.updateAdjustments {
+                    it.copy(curveMaster = m, curveRed = r, curveGreen = g, curveBlue = b)
+                }
+                viewModel.commitEdit()
+                showCurve = false
+            },
+        )
+    }
+    SectionLabel("Area selection")
+    Hint("Saare adjustments sirf chune hue hisse par lagenge. Feather kinare ko soft karta hai, Invert (reverse) bahar ka hissa select karta hai.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = layer.selection == null,
+            onClick = { viewModel.setImageSelection(null) },
+            label = { Text("None") },
+        )
+        FilterChip(
+            selected = layer.selection?.ellipse == false,
+            onClick = {
+                viewModel.setImageSelection(layer.selection?.copy(ellipse = false) ?: ImageSelection())
+            },
+            label = { Text("Rectangle") },
+        )
+        FilterChip(
+            selected = layer.selection?.ellipse == true,
+            onClick = {
+                viewModel.setImageSelection(layer.selection?.copy(ellipse = true) ?: ImageSelection(ellipse = true))
+            },
+            label = { Text("Ellipse") },
+        )
+    }
+    layer.selection?.let { sel ->
+        LabeledSlider("Left", sel.left, 0f..0.95f, "${(sel.left * 100).roundToInt()}%",
+            { v -> viewModel.updateImageSelection { it.copy(left = v.coerceAtMost(it.right - 0.02f)) } }, viewModel::commitEdit)
+        LabeledSlider("Top", sel.top, 0f..0.95f, "${(sel.top * 100).roundToInt()}%",
+            { v -> viewModel.updateImageSelection { it.copy(top = v.coerceAtMost(it.bottom - 0.02f)) } }, viewModel::commitEdit)
+        LabeledSlider("Right", sel.right, 0.05f..1f, "${(sel.right * 100).roundToInt()}%",
+            { v -> viewModel.updateImageSelection { it.copy(right = v.coerceAtLeast(it.left + 0.02f)) } }, viewModel::commitEdit)
+        LabeledSlider("Bottom", sel.bottom, 0.05f..1f, "${(sel.bottom * 100).roundToInt()}%",
+            { v -> viewModel.updateImageSelection { it.copy(bottom = v.coerceAtLeast(it.top + 0.02f)) } }, viewModel::commitEdit)
+        LabeledSlider("Feather (soft edge)", sel.feather, 0f..0.5f, String.format(java.util.Locale.US, "%.2f", sel.feather),
+            { v -> viewModel.updateImageSelection { it.copy(feather = v) } }, viewModel::commitEdit)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = sel.invert,
+                onClick = {
+                    viewModel.updateImageSelection { it.copy(invert = !sel.invert) }
+                    viewModel.commitEdit()
+                },
+                label = { Text("Invert selection (reverse)") },
+            )
+        }
+    }
+    SectionLabel("Free transform")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = viewModel::enterPerspectiveMode, modifier = Modifier.weight(1f)) {
+            Text("Free transform")
+        }
+        OutlinedButton(onClick = viewModel::enterCropMode, modifier = Modifier.weight(1f)) {
+            Text("Crop")
+        }
+    }
+    Hint("Free transform: photo ke chaaro corner kheecho — ratio distort aur perspective correction milega.")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Black & white", style = MaterialTheme.typography.bodyMedium)

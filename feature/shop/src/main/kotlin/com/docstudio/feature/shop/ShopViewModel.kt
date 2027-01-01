@@ -203,10 +203,12 @@ class ShopViewModel @Inject constructor(
             .joinToString(" · ")
         createPoster(
             title = current.shopName.ifBlank { current.relayShopName }.ifBlank { "DocStudio" },
-            subtitle = "Send files from your phone — camera or file upload",
+            subtitle = "Scan this QR code & send your file directly to our shop",
             content = content,
-            caption = "Scan to upload files for printing",
-            footer = footerDetails.ifBlank { "Secure upload · files auto-delete after 24 hours" },
+            caption = "Instant upload · Secure · Print-ready",
+            footer = listOf(footerDetails, "Files auto-delete within 24 hours")
+                .filter { it.isNotBlank() }
+                .joinToString(" · "),
             openPrint = openPrint,
         )
     }

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"docstudio.local/agent/internal/convert"
@@ -41,6 +42,8 @@ type Options struct {
 	Version     string
 	// Port is the agent HTTP port, used to build pairing payloads.
 	Port        int
+	// GhostscriptPath optionally points at gswin64c for PDF page rendering.
+	GhostscriptPath string
 	Manager     *jobs.Manager
 	PrinterList func(ctx context.Context) ([]printer.Info, error)
 	Converter   convert.Converter
@@ -61,6 +64,9 @@ type Server struct {
 	platform  string
 	version   string
 	port      int
+	ghostscriptPath string
+	pdfMu     sync.Mutex
+	pdfSessions map[string]*pdfSession
 	manager   *jobs.Manager
 	printers  func(ctx context.Context) ([]printer.Info, error)
 	converter convert.Converter
@@ -85,6 +91,8 @@ func New(opts Options) *Server {
 		setSaved:  opts.SetSavedPrinter,
 		software:  opts.Software,
 		port:      opts.Port,
+		ghostscriptPath: opts.GhostscriptPath,
+		pdfSessions: map[string]*pdfSession{},
 	}
 	if s.version == "" {
 		s.version = version.Version
@@ -126,6 +134,9 @@ func (s *Server) Handler() http.Handler {
 	// Mobile pairing: PC editor shows the QR/payload, the app connects from it.
 	mux.HandleFunc("GET /api/v1/pairing-code", s.requireToken(s.handlePairingCode))
 	mux.HandleFunc("GET /api/v1/pair-qr.png", s.requireToken(s.handlePairingQr))
+	// PDF page rendering for the PC editor (Ghostscript on the shop PC).
+	mux.HandleFunc("POST /api/v1/pdf-render", s.requireToken(s.handlePdfRender))
+	mux.HandleFunc("GET /api/v1/pdf-render/{id}/{page}", s.requireToken(s.handlePdfPage))
 	return mux
 }
 

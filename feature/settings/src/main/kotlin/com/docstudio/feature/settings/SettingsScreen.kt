@@ -80,6 +80,7 @@ fun SettingsScreen(
     val shareFilePath by viewModel.shareFilePath.collectAsStateWithLifecycle()
     val shareRequest by viewModel.shareRequest.collectAsStateWithLifecycle()
     var copiedLink by remember { mutableStateOf(false) }
+    var copiedRelay by remember { mutableStateOf(false) }
     LaunchedEffect(shareRequest) {
         if (shareRequest > 0 && shareFilePath != null) {
             try {
@@ -125,7 +126,7 @@ fun SettingsScreen(
             (updateState as? UpdateCheckState.Available)?.let { state ->
                 UpdateAvailableBanner(
                     update = state.update,
-                    onDownload = { openDownload(uriHandler, state.update.downloadUrl) },
+                    onDownload = { openPlayStore(context, uriHandler) },
                 )
             }
 
@@ -289,6 +290,56 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Mobile ↔ PC connect kaise karein?",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "OFFLINE (bina internet, sirf shop Wi-Fi):\n" +
+                            "1. PC par agent chalao (double-click, ya -install se auto-start set karo).\n" +
+                            "2. Phone ko usi Wi-Fi/hotspot par lao.\n" +
+                            "3. Shop setup me Search PC agents dabao, ya PC editor ka Mobile pairing QR photo upload karo, ya token daalo.\n" +
+                            "4. Printer chuno aur Enable auto-start dabao — ab Print preview se seedha is PC par fast print hoga.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "ONLINE (kahin se bhi file mangani ho):\n" +
+                            "1. Upar Connection mode me Online chuno aur relay pair karo.\n" +
+                            "2. PC par neeche wala relay command chalao (token shop-credentials file se milega).\n" +
+                            "3. Shop QR poster print karo — customer scan karke photo/file bhejega.\n" +
+                            "4. File app ke Received files me dikhegi; wahan se Edit / Print / Share / Export kabhi bhi karo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (uiState.relayPaired) {
+                        val relayCommand = "docstudio-agent.exe -relay-url ${uiState.relayBaseUrl} " +
+                            "-relay-shop ${uiState.relayShopId} -relay-token <SHOP_AGENT_TOKEN> -install"
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(relayCommand))
+                                copiedRelay = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Copy PC relay command")
+                        }
+                        if (copiedRelay) {
+                            Text(
+                                text = "Relay command copy ho gaya — PC par paste karke <SHOP_AGENT_TOKEN> ki jagah asli token bharo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Relay pair karte hi yahan PC ke liye ready-made relay command milega.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -361,12 +412,11 @@ fun SettingsScreen(
                                 )
                             }
                             Button(
-                                onClick = { openDownload(uriHandler, state.update.downloadUrl) },
-                                enabled = state.update.downloadUrl.isNotBlank(),
+                                onClick = { openPlayStore(context, uriHandler) },
                             ) {
                                 Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Download update")
+                                Text("Play Store par update karo")
                             }
                         }
                         is UpdateCheckState.Failed -> Text(
@@ -440,11 +490,10 @@ fun SettingsScreen(
                     TextButton(
                         onClick = {
                             showUpdateDialog = false
-                            openDownload(uriHandler, state.update.downloadUrl)
+                            openPlayStore(context, uriHandler)
                         },
-                        enabled = state.update.downloadUrl.isNotBlank(),
                     ) {
-                        Text("Download update")
+                        Text("Play Store par update karo")
                     }
                 },
                 dismissButton = {
@@ -461,6 +510,17 @@ fun SettingsScreen(
 
 private fun openDownload(uriHandler: androidx.compose.ui.platform.UriHandler, url: String) {
     if (url.isNotBlank()) runCatching { uriHandler.openUri(url) }
+}
+
+/** App updates come only from the Play Store now (no external APK link in-app). */
+private fun openPlayStore(context: android.content.Context, uriHandler: androidx.compose.ui.platform.UriHandler) {
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.docstudio.app")),
+        )
+    } catch (_: Exception) {
+        openDownload(uriHandler, "https://play.google.com/store/apps/details?id=com.docstudio.app")
+    }
 }
 
 @Composable
@@ -498,10 +558,9 @@ private fun UpdateAvailableBanner(
             }
             Button(
                 onClick = onDownload,
-                enabled = update.downloadUrl.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Download update")
+                Text("Play Store par update karo")
             }
         }
     }

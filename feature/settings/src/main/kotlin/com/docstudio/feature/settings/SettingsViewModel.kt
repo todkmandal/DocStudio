@@ -43,6 +43,8 @@ data class SettingsUiState(
     val agentHost: String = "",
     val agentPort: Int = 0,
     val agentName: String = "",
+    val relayBaseUrl: String = "",
+    val relayShopId: String = "",
 )
 
 /** GitHub Release par PC agent ka direct download link (Settings se copy hota hai). */
@@ -87,6 +89,8 @@ class SettingsViewModel @Inject constructor(
             agentHost = agent.host,
             agentPort = agent.port,
             agentName = agent.agentName,
+            relayBaseUrl = relay.baseUrl,
+            relayShopId = relay.shopId,
         )
     }.stateIn(
         scope = viewModelScope,
