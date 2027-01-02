@@ -13,10 +13,10 @@ val keystoreProperties = Properties().apply {
 // Release workflow overrides these from the git tag.
 val appVersionCode = providers.gradleProperty("docstudio.versionCode")
     .map { it.toInt() }
-    .orElse(2)
+    .orElse(3)
     .get()
 val appVersionName = providers.gradleProperty("docstudio.versionName")
-    .orElse("0.2.0")
+    .orElse("1.0.0")
     .get()
 
 android {

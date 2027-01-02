@@ -3,7 +3,7 @@ package version
 
 const (
 	// Version is the agent semantic version reported on /ping and discovery.
-	Version = "0.3.0"
+	Version = "1.0.0"
 	// Protocol is the wire protocol revision shared with the Android app.
 	Protocol = 1
 )

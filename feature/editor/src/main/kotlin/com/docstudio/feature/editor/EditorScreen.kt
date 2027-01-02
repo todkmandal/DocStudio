@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
@@ -50,6 +49,7 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.AlertDialog
@@ -172,20 +172,7 @@ fun EditorScreen(
     }
     val launchDocument: () -> Unit = {
         try {
-            documentLauncher.launch(
-                arrayOf(
-                    "application/pdf",
-                    "application/msword",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    "application/vnd.ms-excel",
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    "application/vnd.ms-powerpoint",
-                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    "application/vnd.oasis.opendocument.text",
-                    "application/vnd.oasis.opendocument.spreadsheet",
-                    "application/vnd.oasis.opendocument.presentation",
-                ),
-            )
+            documentLauncher.launch(arrayOf("*/*"))
         } catch (_: Exception) {
             viewModel.showMessage("No document picker is available on this device.")
         }
@@ -1294,6 +1281,7 @@ private fun EditorToolbar(
         ToolButton(Icons.Rounded.Add, "Add", enabled = true) { viewModel.openAddPanel() }
         ToolButton(Icons.Rounded.Tune, "Adjust", enabled = selectedLayer != null) { viewModel.openAdjustPanel() }
         ToolButton(Icons.Rounded.Crop, "Crop", enabled = selectedImage != null) { viewModel.enterCropMode() }
+        ToolButton(Icons.Rounded.Transform, "Free transform", enabled = selectedImage != null) { viewModel.enterPerspectiveMode() }
         ToolButton(Icons.Rounded.AutoFixHigh, "Perspective", enabled = selectedImage != null) {
             viewModel.enterPerspectiveMode()
         }

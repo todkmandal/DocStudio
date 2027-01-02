@@ -552,6 +552,10 @@ class EditorViewModel @Inject constructor(
                 val ext = name.substringAfterLast('.', "").lowercase()
                 val isPdf = ext == "pdf" ||
                     (bytes.size > 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte())
+                if (!isPdf && ext !in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf")) {
+                    notify("Ye file type (${ext.ifBlank { "?" }}) support nahi hai. PDF ya Office document (doc/docx/xls/xlsx/ppt/pptx) bhejo.")
+                    return@launch
+                }
                 val pdfBytes: ByteArray? = if (isPdf) {
                     bytes
                 } else {
@@ -579,7 +583,14 @@ class EditorViewModel @Inject constructor(
             } catch (_: OutOfMemoryError) {
                 notify("Ye document bahut bada hai. Chhoti file try karo.")
             } catch (error: Exception) {
-                notify("Document import fail: ${error.message ?: "unknown error"}")
+                val message = error.message ?: ""
+                notify(
+                    if (message.contains("password", ignoreCase = true)) {
+                        "PDF password-protected hai — pehle password hata kar bhejo."
+                    } else {
+                        "Document import fail: ${message.ifBlank { "unknown error" }}"
+                    },
+                )
             } finally {
                 _ui.update { it.copy(isBusy = false) }
             }

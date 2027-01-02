@@ -1,6 +1,7 @@
 {
   "versionCode": 1001,
-  "versionName": "0.3.0",
-  "downloadUrl": "https://github.com/todkmandal/DocStudio/releases/download/v0.3.0/DocStudio-0.3.0.apk",
-  "notes": "DocStudio 0.3.0 release - Android APK, Windows/Linux PC agent and Cloudflare relay"
+  "versionName": "1.0.0",
+  "playStoreUrl": "https://play.google.com/store/apps/details?id=com.docstudio.app",
+  "windowsAgentUrl": "https://github.com/todkmandal/DocStudio/releases/latest/download/docstudio-agent-windows-amd64.exe",
+  "notes": "DocStudio 1.0.0 release - Play Store update, Windows/Linux PC agent and Cloudflare relay"
 }

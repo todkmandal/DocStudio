@@ -363,6 +363,10 @@ func run(args []string) error {
 		logf("shutting down")
 	case err := <-httpErr:
 		stop()
+		if strings.Contains(err.Error(), "address already in use") {
+			logf("Port %d pehle se istemal ho raha hai — agent shayad pehle se chal raha hai. Dusri agent window band karke dobara chalao, ya http://127.0.0.1:%d/editor kholo.", cfg.Port, cfg.Port)
+			return nil
+		}
 		return fmt.Errorf("HTTP server: %w", err)
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

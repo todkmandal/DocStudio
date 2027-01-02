@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without the v prefix, e.g. 0.3.0"
+        description: "Version without the v prefix, e.g. 1.0.0"
         required: true
-        default: "0.3.0"
+        default: "1.0.0"
       notes:
         description: "One-line release note shown in the app update banner"
         required: false
@@ -234,14 +234,15 @@ jobs:
           NOTES: ${{ needs.prepare.outputs.notes }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          APK_NAME="DocStudio-${VERSION_NAME}.apk"
-          DOWNLOAD_URL="https://github.com/${REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          PLAY_STORE_URL="https://play.google.com/store/apps/details?id=com.docstudio.app"
+          WINDOWS_AGENT_URL="https://github.com/${REPOSITORY}/releases/download/${TAG}/docstudio-agent-windows-amd64.exe"
           jq -n \
             --argjson versionCode "$VERSION_CODE" \
             --arg versionName "$VERSION_NAME" \
-            --arg downloadUrl "$DOWNLOAD_URL" \
+            --arg playStoreUrl "$PLAY_STORE_URL" \
+            --arg windowsAgentUrl "$WINDOWS_AGENT_URL" \
             --arg notes "$NOTES" \
-            '{versionCode: $versionCode, versionName: $versionName, downloadUrl: $downloadUrl, notes: $notes}' \
+            '{versionCode: $versionCode, versionName: $versionName, playStoreUrl: $playStoreUrl, windowsAgentUrl: $windowsAgentUrl, notes: $notes}' \
             > dist/version.json
           cat dist/version.json
           ls -lh dist
