@@ -114,7 +114,11 @@ mode** at any time; saved defaults live in the same place (`print_*` keys).
 
 Prebuilt binaries are attached to every GitHub Release
 (`docstudio-agent-windows-amd64.exe`, `docstudio-agent-linux-amd64`); local builds go to `agent/dist/`.
-Start the agent on the computer that has the printer attached:
+Just **double-click the exe** on Windows — first run generates the config/token,
+opens the built-in PC editor, and prints the pairing token in the console.
+(If SmartScreen appears: **More info → Run anyway**; allow Private network in
+the Firewall prompt. There is no installer — the exe is portable.) To preset
+values from PowerShell:
 
 ```powershell
 docstudio-agent-windows-amd64.exe -name "Shop PC" -token YOUR-SECRET

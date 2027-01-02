@@ -30,12 +30,16 @@ network. No cloud account or internet connection is needed.
 
 1. Download `docstudio-agent-windows-amd64.exe` (build it with `build.ps1` or
    take it from `agent\dist\`).
-2. Double-click it. Windows Firewall asks for network access: allow it on
-   **Private networks** (or run `New-NetFirewallRule` for TCP 47820 and UDP
-   47821, see below).
+2. Double-click it. If Windows shows **"Windows protected your PC"**
+   (SmartScreen, because the exe is unsigned), click **More info → Run anyway**.
+   First run creates the config + pairing token automatically and opens the
+   built-in PC editor in your browser. Windows Firewall asks for network access:
+   allow it on **Private networks** (or run `New-NetFirewallRule` for TCP 47820
+   and UDP 47821, see below). Keep the console window open while using the agent
+   (Ctrl+C or closing it stops the agent).
 3. The console prints the agent name, pairing token and API URLs, e.g.:
    ```
-   DocStudio PC agent 0.1.0 (windows/amd64)
+   DocStudio PC agent 1.0.0 (windows/amd64)
    agent name: SHOP-PC
    pairing token: K7M4Q2XA
    API: http://192.168.1.20:47820
