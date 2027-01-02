@@ -1,4 +1,4 @@
-# DocStudio relay Ã¢â‚¬â€ Cloudflare Worker + Durable Object + R2 + KV + static PWA.
+# DocStudio relay ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â Cloudflare Worker + Durable Object + R2 + KV + static PWA.
 #
 # Replace the placeholder ids before deploying (see relay/README.md).
 # 24h retention is enforced three ways:
@@ -37,7 +37,7 @@ crons = ["*/10 * * * *"]
 [vars]
 # Public origin used to build QR intake URLs. Set to your custom domain or
 # https://<worker>.<subdomain>.workers.dev after the first deploy.
-RELAY_PUBLIC_URL = "https://relay.example.com"
+RELAY_PUBLIC_URL = "https://docstudio-relay.docstudio-relay-shop.workers.dev"
 # Maximum accepted PDF size in bytes (default 25 MB).
 MAX_UPLOAD_BYTES = "26214400"
 # Free-tier guardrails: at most 100 print jobs + 50 inbox files per shop, each
@@ -54,4 +54,4 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/healthz"]
 
 # Secrets (set with `wrangler secret put`):
-#   RELAY_ADMIN_TOKEN  Ã¢â‚¬â€ required for POST/GET /api/v1/shops
+#   RELAY_ADMIN_TOKEN  ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â required for POST/GET /api/v1/shops
