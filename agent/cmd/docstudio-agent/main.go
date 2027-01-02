@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -57,6 +59,12 @@ type options struct {
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		log.Printf("docstudio-agent: %v", err)
+		// Double-clicked exe: keep the console open so the error is readable
+		// instead of flashing and closing.
+		if len(os.Args) == 1 {
+			fmt.Print("\nKoi error aaya. Band karne ke liye Enter dabao...")
+			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		}
 		os.Exit(1)
 	}
 }
@@ -155,8 +163,31 @@ func run(args []string) error {
 	cfg.RelayShopID = strings.TrimSpace(cfg.RelayShopID)
 	cfg.RelayToken = strings.TrimSpace(cfg.RelayToken)
 	cfg.DefaultPrinter = strings.TrimSpace(cfg.DefaultPrinter)
-	if cfg.Name == "" || cfg.Token == "" || cfg.Port < 1 || cfg.Port > 65535 || cfg.DiscoveryPort < 1 || cfg.DiscoveryPort > 65535 {
-		return errors.New("invalid configuration: name, token and ports must be valid")
+	// First-run / damaged config repair: double-clicking the exe should just
+	// work, so fill in anything missing instead of failing with an error.
+	if cfg.Name == "" {
+		hostname, _ := os.Hostname()
+		cfg.Name = hostname
+		if cfg.Name == "" {
+			cfg.Name = "DocStudio PC"
+		}
+		configChanged = true
+	}
+	if cfg.Token == "" {
+		cfg.Token = config.NewToken()
+		configChanged = true
+		logf("Naya pairing token generate hua. Android app me ye token daalo.")
+	}
+	if cfg.Port < 1 || cfg.Port > 65535 {
+		cfg.Port = config.DefaultPort
+		configChanged = true
+	}
+	if cfg.DiscoveryPort < 1 || cfg.DiscoveryPort > 65535 {
+		cfg.DiscoveryPort = config.DefaultDiscoveryPort
+		configChanged = true
+	}
+	if cfg.Name == "" || cfg.Token == "" {
+		return errors.New("invalid configuration: name and token must be valid")
 	}
 	var relayClient *relay.Client
 	if cfg.RelayConfigured() {
@@ -259,13 +290,13 @@ func run(args []string) error {
 		inbox = relayClient
 	}
 	api := server.New(server.Options{
-		Token:    cfg.Token,
-		Name:     cfg.Name,
-		Platform: runtime.GOOS,
-		Version:  version.Version,
-		Port:     cfg.Port,
+		Token:           cfg.Token,
+		Name:            cfg.Name,
+		Platform:        runtime.GOOS,
+		Version:         version.Version,
+		Port:            cfg.Port,
 		GhostscriptPath: cfg.Ghostscript,
-		Manager:  manager,
+		Manager:         manager,
 		PrinterList: func(ctx context.Context) ([]printer.Info, error) {
 			cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
@@ -335,6 +366,15 @@ func run(args []string) error {
 		logf("USB inbox: %s", dir)
 	}
 	logf("spool: %s (jobs are deleted automatically after 24h)", store.Dir())
+	logf("Band karne ke liye is window me Ctrl+C dabao (ya window close karo).")
+	if len(os.Args) == 1 && runtime.GOOS == "windows" {
+		// Double-click start: open the built-in PC editor in the browser so
+		// shop staff can see that the agent is running.
+		go func() {
+			time.Sleep(1200 * time.Millisecond)
+			_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", fmt.Sprintf("http://127.0.0.1:%d/editor", cfg.Port)).Start()
+		}()
+	}
 	go func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

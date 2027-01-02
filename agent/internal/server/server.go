@@ -36,17 +36,17 @@ type InboxService interface {
 
 // Options configures a Server.
 type Options struct {
-	Token       string
-	Name        string
-	Platform    string
-	Version     string
+	Token    string
+	Name     string
+	Platform string
+	Version  string
 	// Port is the agent HTTP port, used to build pairing payloads.
-	Port        int
+	Port int
 	// GhostscriptPath optionally points at gswin64c for PDF page rendering.
 	GhostscriptPath string
-	Manager     *jobs.Manager
-	PrinterList func(ctx context.Context) ([]printer.Info, error)
-	Converter   convert.Converter
+	Manager         *jobs.Manager
+	PrinterList     func(ctx context.Context) ([]printer.Info, error)
+	Converter       convert.Converter
 	// Inbox proxies the shop's relay Received-files inbox (optional).
 	Inbox InboxService
 	// SavedPrinter returns the shop default printer saved on this PC.
@@ -59,40 +59,40 @@ type Options struct {
 
 // Server implements the agent HTTP API.
 type Server struct {
-	token     string
-	name      string
-	platform  string
-	version   string
-	port      int
+	token           string
+	name            string
+	platform        string
+	version         string
+	port            int
 	ghostscriptPath string
-	pdfMu     sync.Mutex
-	pdfSessions map[string]*pdfSession
-	manager   *jobs.Manager
-	printers  func(ctx context.Context) ([]printer.Info, error)
-	converter convert.Converter
-	inbox     InboxService
-	saved     func() string
-	setSaved  func(name string) error
-	software  *software.Service
+	pdfMu           sync.Mutex
+	pdfSessions     map[string]*pdfSession
+	manager         *jobs.Manager
+	printers        func(ctx context.Context) ([]printer.Info, error)
+	converter       convert.Converter
+	inbox           InboxService
+	saved           func() string
+	setSaved        func(name string) error
+	software        *software.Service
 }
 
 // New builds a Server from opts.
 func New(opts Options) *Server {
 	s := &Server{
-		token:     opts.Token,
-		name:      opts.Name,
-		platform:  opts.Platform,
-		version:   opts.Version,
-		manager:   opts.Manager,
-		printers:  opts.PrinterList,
-		converter: opts.Converter,
-		inbox:     opts.Inbox,
-		saved:     opts.SavedPrinter,
-		setSaved:  opts.SetSavedPrinter,
-		software:  opts.Software,
-		port:      opts.Port,
+		token:           opts.Token,
+		name:            opts.Name,
+		platform:        opts.Platform,
+		version:         opts.Version,
+		manager:         opts.Manager,
+		printers:        opts.PrinterList,
+		converter:       opts.Converter,
+		inbox:           opts.Inbox,
+		saved:           opts.SavedPrinter,
+		setSaved:        opts.SetSavedPrinter,
+		software:        opts.Software,
+		port:            opts.Port,
 		ghostscriptPath: opts.GhostscriptPath,
-		pdfSessions: map[string]*pdfSession{},
+		pdfSessions:     map[string]*pdfSession{},
 	}
 	if s.version == "" {
 		s.version = version.Version

@@ -25,8 +25,8 @@ import (
 // temp directories; nothing is kept after the sweep.
 
 type pdfPageInfo struct {
-	Index   int     `json:"index"`
-	WidthMm float64 `json:"widthMm"`
+	Index    int     `json:"index"`
+	WidthMm  float64 `json:"widthMm"`
 	HeightMm float64 `json:"heightMm"`
 }
 

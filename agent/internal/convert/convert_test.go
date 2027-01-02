@@ -53,7 +53,10 @@ func TestConvertTooLarge(t *testing.T) {
 	c := NewOfficeConverter()
 	c.MaxInputBytes = 4
 	c.LookPath = func(string) (string, error) { return "/bin/soffice", nil }
-	c.Run = func(ctx context.Context, name string, args ...string) error { t.Fatal("run should not be called"); return nil }
+	c.Run = func(ctx context.Context, name string, args ...string) error {
+		t.Fatal("run should not be called")
+		return nil
+	}
 	_, err := c.Convert(context.Background(), Request{FileName: "doc.docx"}, bytes.NewReader([]byte("12345")))
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("expected ErrTooLarge, got %v", err)
